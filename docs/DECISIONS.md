@@ -1489,3 +1489,33 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   s the planar speed out of the integrator and t = |drive momentum| / mass (+0xb4), the new lowest is
   min(L, s + max(0, L - t)), stored in the slot, and the velocity is scaled to it (a mass that is not above 0: L, as
   before).
+
+### D72 · The per-tick dive rules end with the dive: a flyer that has landed once can take off and charge again (2026-11-28)
+
+> Two players on the Workshop page, after the 2026-11-23 update. KCrazyZ, 2026-11-25: 「在使用妙影巨龙形态时，会出现进攻一只兵牌后，
+> 该兵牌军队撤退，然后与其他军队作战（前往）时，动作会一卡一卡的。」 夜凡, 2026-11-28, with only this mod and memreader Plus
+> enabled: "When a flying unit lands and charges for the first time, it works fine. But if they get pulled away by the enemy
+> or I manually pull them back, and then turn around to charge again, they will stutter and be unable to approach the
+> enemy." The owner, relayed the same day: read the comments, test and fix what they report.
+
+- Read in the code (`dive_cave_asm.py`), before any battle: a flyer's slide entry is claimed at its first hold on the
+  ground and leaves the table only when the flyer charges again IN THE AIR (`dv_through`, `_window_clear`). The three
+  per-tick steps of D66 / D71 (`dv_spent` before and after the flight update, `dv_glide`) take "on the ground (+0x104 0),
+  in flight movement (+0x710 not 0), with an entry" for a landed dive. That state is not only a landed dive: a flyer
+  on the ground that is ordered away or onto a far target is in flight movement +0x710 = 4 for 2.7-14.8 s before it
+  leaves the ground (measured 2026-11-12, `docs/HISTORY.md` 第 472 行, 5 battles x 4 lanes). So after its first dive, every
+  tick of every later take-off: an ended entry gets the stop-flight call (the flight movement is ended, the engine asks
+  for it again, the next tick ends it again); a held entry has its velocity set to the old slide's lowest speed, which
+  the step before the update lowers to the speed of a standing flyer. The flyer cannot leave the ground, so it never
+  charges in the air again and the entry is never cleared. The hold caves before D66 only answered calls the engine
+  made; nothing ran on its own every tick, which is why this came with the 2026-11-23 update.
+- The rule (maintainer's route under the players' report, not a new owner ruling): the per-tick steps belong to one
+  landed dive. A slide entry carries a second mark, "over" (bit 1 of its key), set by `dv_spent` when it finds the
+  entry's model on the ground out of flight movement -- right after the stop it asked for has run, or on a later tick
+  when the engine ended the flight some other way. An entry that is over is left alone by `dv_spent` (no lowering, no
+  cap, no stop-flight call) and by `dv_glide`. Nothing else changes: the hold caves and `dv_brace` read the entry as
+  before (held or released), and `dv_through` clears it at the next charge in the air, so the next dive is a new slide.
+- The multiplayer tag changes: FLYDIVE9 -> FLYDIV10 (FLYDIVE9 is released).
+- Not changed here, noted for the owner: the hold caves and `dv_brace` also take "on the ground, in flight movement" for
+  a landed dive (shipped 2026-11-14 / 2026-11-20, no report against them). They only answer the engine's own calls and
+  contacts while the flyer is faster than its walk speed inside the 20 m window, or touching a braced soldier.

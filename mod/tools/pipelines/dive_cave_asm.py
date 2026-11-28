@@ -134,6 +134,17 @@ search (every pattern must match exactly once, with the expected bytes).
   +5192): the engine's drive may not add speed
   during the slide, so only the bodies hit slow it (battle spent1: the speed-rise end had stopped dragons at
   7-8 m/s, 1-5 m in).
+* [D72 2026-11-28, the dive is over] "On the ground, in flight movement, with a slide entry" is not only a landed
+  dive: a flyer on the ground that is ordered away or onto a far target is in flight movement (+0x710 4) for
+  seconds before it lifts off (HISTORY, the take-off read of 2026-11-12), and its entry stays in the table until its
+  next charge IN THE AIR. With the per-tick steps above, a flyer that had dived once had every later take-off ended
+  on every tick (an ended entry: the stop-flight call) or its velocity set to the old slide's lowest speed (a held
+  entry), so it could not leave the ground again (players' reports, Workshop 2026-11-25 / 2026-11-28). An entry
+  now carries a second mark, OVER_BIT (bit 1 of the key): dv_spent sets it when it finds the entry's model on the
+  ground OUT of flight movement -- right after the stop it asked for has run, or on a later tick when the engine
+  ended the flight some other way. dv_spent (before and after the update) and dv_glide leave an entry that is
+  over alone. The hold caves and dv_brace do not look at the mark (an entry that is over is held or released
+  as before), and dv_through clears the entry at the next charge in the air.
 
 All twelve only act on entities with a flight controller, so ground units are
 untouched; both sides and the AI alike. The caves stay in the game for the
@@ -181,6 +192,13 @@ CONTACT_AT, SETTLED_AT = 40, 44              # [AIR-DIVE-BRACE-W1] melee engages
 # [AIR-DIVE-BRACE-W1 round 3, bounded slide] the hold window (_window_test): slides ended at RELEASED_AT, the
 # table at SLIDE_AT (16-byte aligned: lock cmpxchg16b), SLIDE_SLOTS entries of 16 bytes
 RELEASED_AT, SLIDE_AT, SLIDE_SLOTS = 48, 64, 256
+# [D72] a slide entry's key is the mover's pointer (16-byte aligned: the table hashes on key >> 4) plus two marks in
+# its low bits: RELEASED_BIT, the slide has ended (the hold caves pass), and OVER_BIT, the landed dive's flight
+# movement has ended (the per-tick steps dv_spent / dv_glide leave the entry alone). 0 is an empty slot and
+# exactly 2 a tombstone, so a key is tested for the tombstone before its marks are masked off.
+RELEASED_BIT, OVER_BIT = 1, 2
+KEY_MASK = -4                                   # a key without its marks
+NOT_OVER = -3                                   # a key without the over mark (what the hold caves compare)
 # [AIR-DIVE-BRACE-W1 round 4, bobbing] landings kept (dv_commit) counted at COMMITTED_AT; a flight controller
 # (entity +0x128): +0 its entity, +0x14 the landing point's height, +0x90 its phase (1 landed, 4 descending,
 # 5 final approach, 6 go-around, read from the bob probe, 2026-11-15)
@@ -415,7 +433,9 @@ def _window_test(ent):
     [D66] Inside the radius the hold also needs the flyer to be still slowing down: its planar speed (+0xe0 / +0xe8)
     is kept per slot at SLIDE_V_AT as the lowest since the first hold (written on the claim, lowered on every later
     hold); a speed more than SLIDE_GAIN above that lowest ends the slide for good (key | 1, counted at SPED_AT) --
-    bodies only slow a flyer, so a landed flyer speeding up is the engine's drive and the dive's momentum is spent."""
+    bodies only slow a flyer, so a landed flyer speeding up is the engine's drive and the dive's momentum is spent.
+    [D72] The over mark (OVER_BIT, dv_spent's) is masked off before the key is compared: an entry that is over is
+    still this mover's entry, held or released as its RELEASED_BIT says, never a reason for a second entry."""
     d2 = struct.unpack("<I", struct.pack("<f", SLIDE_RELEASE_M * SLIDE_RELEASE_M))[0]
     gain = struct.unpack("<I", struct.pack("<f", SLIDE_GAIN))[0]
     return f"""
@@ -441,14 +461,17 @@ wprobe:
     shl rdx, 4
     lea rbx, [r10 + rdx + {SLIDE_AT}]
     mov rdx, qword ptr [rbx]
+    cmp rdx, 2
+    je wtomb
+    and rdx, {NOT_OVER}
     cmp rdx, r9
     je wfound
     xor rdx, 1
     cmp rdx, r9
     je wpass_out
     xor rdx, 1
-    cmp rdx, 2
-    jne wnot_tomb
+    jmp wnot_tomb
+wtomb:
     test rcx, rcx
     jne wnext
     mov rcx, rbx
@@ -545,7 +568,8 @@ def _window_clear(ent):
     """[AIR-DIVE-BRACE-W1 round 3] dv_through, for a flyer charging IN THE AIR (+0x104 not 0): tombstone the
     mover's slide entry (the mover is its mount when it rides one), so its next landing gets a new window.
     [FLYER-FIX-1117] Not when the charging entity is engaged in melee (+0x324 1): a re-charge out of a melee
-    lands with its window closed (_window_close), so it does not drag the enemy it was fighting."""
+    lands with its window closed (_window_close), so it does not drag the enemy it was fighting.
+    [D72] The entry is cleared whatever its marks (released, over): the next landing is a new dive."""
     return f"""
     cmp dword ptr [{ent} + {LAYER_OFF:#x}], 0
     je wclr_done
@@ -576,7 +600,7 @@ wclr_probe:
     mov rdx, qword ptr [r10 + rdx + {SLIDE_AT}]
     test rdx, rdx
     je wclr_out
-    and rdx, -2
+    and rdx, {KEY_MASK}
     cmp rdx, rcx
     jne wclr_next
     mov rdx, rax
@@ -601,7 +625,8 @@ def _window_close(ent):
     """[FLYER-FIX-1117] End the mover's slide window for good: its entry (held or not yet released) is
     marked released (key | 1, counted once at CLOSED_AT); a mover with no entry gets one, already released,
     so a later ground re-charge in the same landing is never held (the window opens only on a fresh air
-    charge, dv_through). A full table is left alone. Every register comes back; flags are not kept."""
+    charge, dv_through). A full table is left alone. Every register comes back; flags are not kept.
+    [D72] As in _window_test, the over mark is masked off before the key is compared."""
     return f"""
     push rax
     push rbx
@@ -620,14 +645,17 @@ cprobe:
     shl rdx, 4
     lea rbx, [r10 + rdx + {SLIDE_AT}]
     mov rdx, qword ptr [rbx]
+    cmp rdx, 2
+    je ctomb
+    and rdx, {NOT_OVER}
     cmp rdx, r9
     je cfound
     xor rdx, 1
     cmp rdx, r9
     je cout
     xor rdx, 1
-    cmp rdx, 2
-    jne cnot_tomb
+    jmp cnot_tomb
+ctomb:
     test rcx, rcx
     jne cnext
     mov rcx, rbx
@@ -761,7 +789,9 @@ def _spent_pre():
     """[D71] Before the flight update: for the FC's model ([rdi]) on the ground, in flight movement, with a flight
     controller and a held slide entry, lower the slot's lowest to the model's planar speed now (only the pair solver
     has changed the velocity since the last tick). Volatile registers only (rax, rdx, r8-r11, xmm0, xmm1); the
-    call's own argument rcx is set after. Labels and registers differ from the post-call block on purpose."""
+    call's own argument rcx is set after. Labels and registers differ from the post-call block on purpose.
+    [D72] Not for an entry that is over (OVER_BIT): flight movement on the ground after the dive has ended is the
+    engine's own take-off, and a flyer waiting to lift off stands still -- the lowest must not fall to that."""
     return f"""    mov r10, {BUF_PLACEHOLDER:#x}
     cmp dword ptr [r10 + {MODE_AT}], 1
     jne pcall
@@ -785,7 +815,7 @@ pprobe:
     test r9, r9
     je pcall
     mov r11, r9
-    and r11, -2
+    and r11, {KEY_MASK}
     cmp r11, rdx
     je pfound
     inc eax
@@ -794,7 +824,7 @@ pprobe:
     jne pprobe
     jmp pcall
 pfound:
-    test r9b, 1
+    test r9b, {RELEASED_BIT | OVER_BIT}
     jne pcall
 {_planar_speed_of("rdx")}    minss xmm0, dword ptr [r10 + rax*4 + {SLIDE_V_AT}]
     movss dword ptr [r10 + rax*4 + {SLIDE_V_AT}], xmm0
@@ -808,7 +838,12 @@ def spent_source():
     in the slide table (the model, held, or the model | 1, ended; read only), call the stop-flight wrapper
     (WRAPPER_FROM_RESUME past the resume, rcx = the model) -- dv_keep holds it or lets the stop run -- and count
     the model at ENDED_AT once it is out of flight movement. Resumes after the call. Keeps every non-volatile
-    register (the executor needs rbx, rbp, rsi, rdi, r14, r15, xmm6); the stack is 16-byte aligned at the site."""
+    register (the executor needs rbx, rbp, rsi, rdi, r14, r15, xmm6); the stack is 16-byte aligned at the site.
+    [D72] The entry belongs to one landed dive. An entry that is over (OVER_BIT) is left alone: no cap, no
+    stop-flight call. An entry that is not over whose model is found on the ground OUT of flight movement -- right
+    after the stop asked for here has run, or because the engine ended the flight some other way since the last
+    tick -- is marked over (lock cmpxchg on the key read again, so a slot that changed meanwhile is left). The
+    slot's index is kept across the wrapper call on the stack."""
     c = CALL_SITES["dv_spent"]
     return f"""
 {_spent_pre()}    sub rsp, 0x30
@@ -827,8 +862,6 @@ def spent_source():
     je back
     cmp dword ptr [rcx + {LAYER_OFF:#x}], 0
     jne back
-    cmp dword ptr [rcx + {FLYMODE_OFF:#x}], 0
-    je back
     mov rax, rcx
     shr rax, 4
     and eax, {SLIDE_SLOTS - 1}
@@ -840,7 +873,7 @@ sprobe:
     test r9, r9
     je back
     mov rdx, r9
-    and rdx, -2
+    and rdx, {KEY_MASK}
     cmp rdx, rcx
     je sfound
     inc eax
@@ -849,6 +882,10 @@ sprobe:
     jne sprobe
     jmp back
 sfound:
+    test r9b, {OVER_BIT}
+    jne back
+    cmp dword ptr [rcx + {FLYMODE_OFF:#x}], 0
+    je sover
     test r9b, 1
     jne sask
 {_planar_speed_of("rcx")}    movss xmm1, dword ptr [r10 + rax*4 + {SLIDE_V_AT}]
@@ -868,16 +905,29 @@ sfound:
 sask:
     push r10
     push r11
-    sub rsp, 0x20
+    sub rsp, 0x30
+    mov qword ptr [rsp + 0x20], rax
     lea rax, [r11 + {WRAPPER_FROM_RESUME:#x}]
     call rax
-    add rsp, 0x20
+    mov rax, qword ptr [rsp + 0x20]
+    add rsp, 0x30
     pop r11
     pop r10
     mov rcx, {c["entity"]}
     cmp dword ptr [rcx + {FLYMODE_OFF:#x}], 0
     jne back
     lock inc dword ptr [r10 + {c["counter"]}]
+sover:
+    shl rax, 4
+    lea rdx, [r10 + rax + {SLIDE_AT}]
+    mov rax, qword ptr [rdx]
+    mov r8, rax
+    and r8, {KEY_MASK}
+    cmp r8, rcx
+    jne back
+    mov r8, rax
+    or r8, {OVER_BIT}
+    lock cmpxchg qword ptr [rdx], r8
 back:
     jmp r11
 """
@@ -1060,6 +1110,8 @@ pass:
         # drive's speed (|momentum| / mass): min(L, s + max(0, L - t)) becomes the lowest and the speed (battle
         # integ1: the bodies' exchange is inside s, the drive pulls only on the touchdown tick); everything it
         # touches comes back but the velocity and the slot
+        # [D72] not for an entry that is over (OVER_BIT): after the dive has ended, flight movement on the ground is
+        # the engine's own take-off and its velocity is the engine's
         return f"""
     pushfq
     push rax
@@ -1094,7 +1146,7 @@ gprobe:
     test r9, r9
     je gdone
     mov rdx, r9
-    and rdx, -2
+    and rdx, {KEY_MASK}
     cmp rdx, rbx
     je gfound
     inc eax
@@ -1103,7 +1155,7 @@ gprobe:
     jne gprobe
     jmp gdone
 gfound:
-    test r9b, 1
+    test r9b, {RELEASED_BIT | OVER_BIT}
     jne gdone
 {_planar_speed_of("rbx")}    mov edx, {struct.unpack("<I", struct.pack("<f", 1e-3))[0]:#x}
     movd xmm1, edx
@@ -1655,6 +1707,93 @@ def check_window(hold_code, through_code):
     got = hold2(a, 0.0, 0.0)
     if got != "passed" or _released(mu2, buf2) != 0:
         fails.append(f"window full table: {got} released {_released(mu2, buf2)} (want passed, 0)")
+    # [D72] the over mark (dv_spent's) is not the hold caves' business: an entry that is over is still that flyer's
+    # one entry -- held inside its window, released for good past it -- and an airborne charge clears it whatever
+    # its marks, so the next landing opens a new window
+    mu3, hold3, through3, buf3 = _window_rig(hold_code, through_code)
+    _mover(mu3, a, True, 30, FAST)
+
+    def entries():
+        return [k for k in _slot_keys(mu3, buf3) if (k & KEY_MASK) == a]
+
+    def mark_over():
+        i = next(i for i, k in enumerate(_slot_keys(mu3, buf3)) if (k & KEY_MASK) == a)
+        mu3.mem_write(buf3 + SLIDE_AT + i * 16, struct.pack("<Q", _slot_keys(mu3, buf3)[i] | OVER_BIT))
+    hold3(a, 3.0, 4.0)
+    mark_over()
+    for label, x, want, keys, rel in (
+            ("held and over, inside", 5.0, "held", [a | OVER_BIT], 0),
+            ("held and over, past the window", 3.0 + r * 1.1, "passed", [a | OVER_BIT | RELEASED_BIT], 1),
+            ("released and over, back inside", 3.0, "passed", [a | OVER_BIT | RELEASED_BIT], 1)):
+        n += 1
+        got = hold3(a, x, 4.0)
+        if got != want or entries() != keys or _released(mu3, buf3) != rel:
+            fails.append(f"window over mark {label}: {got} entries {[hex(k) for k in entries()]} released "
+                         f"{_released(mu3, buf3)} (want {want}, {[hex(k) for k in keys]}, {rel})")
+    n += 1
+    if not through3(a, 2) or entries() or 2 not in _slot_keys(mu3, buf3):
+        fails.append(f"window over mark: an airborne charge must clear an entry that is over, left "
+                     f"{[hex(k) for k in entries()]}")
+    n += 1
+    got = hold3(a, 3.0, 4.0)
+    if got != "held" or entries() != [a]:
+        fails.append(f"window over mark, the next landing: {got} entries {[hex(k) for k in entries()]} (want held, "
+                     f"a new entry with no mark)")
+    hold3(a, 4.0, 4.0)
+    mark_over()                                        # held and over again, cleared by the next air charge too
+    n += 1
+    if not through3(a, 2) or entries():
+        fails.append("window over mark: an airborne charge must clear a held entry that is over")
+    # a tombstone is not a key with marks: the probe goes on past it to the flyer's own entry
+    mu4, hold4, _thr4, buf4 = _window_rig(hold_code, through_code)
+    _mover(mu4, a, True, 30, FAST)
+    home = (a >> 4) & (SLIDE_SLOTS - 1)
+    mu4.mem_write(buf4 + SLIDE_AT + home * 16, struct.pack("<Q", 2))
+    mu4.mem_write(buf4 + SLIDE_AT + ((home + 1) % SLIDE_SLOTS) * 16,
+                  struct.pack("<Qff", a | RELEASED_BIT | OVER_BIT, 3.0, 4.0))
+    n += 1
+    got = hold4(a, 3.0, 4.0)
+    keys = [k for k in _slot_keys(mu4, buf4) if k]
+    if got != "passed" or keys != [2, a | RELEASED_BIT | OVER_BIT]:
+        fails.append(f"window past a tombstone: {got} keys {[hex(k) for k in keys]} (want passed, the tombstone "
+                     f"and the flyer's one released entry)")
+    return fails, n
+
+
+def check_over_close(contact_code, through_code):
+    """[D72] _window_close (dv_contact, a landed flyer out of flight movement: the engine takes the melee engage)
+    on an entry that is over: a held one is released in place and counted once, a released one is left, and no
+    second entry is made for the flyer."""
+    fails, n = [], 0
+    f = 0x501000
+    for label, marks, want_key, closed in (("held and over", OVER_BIT, f | OVER_BIT | RELEASED_BIT, 1),
+                                           ("released and over", OVER_BIT | RELEASED_BIT,
+                                            f | OVER_BIT | RELEASED_BIT, 0)):
+        mu, hold, _through, buf = _window_rig(contact_code, through_code)
+        _mover(mu, f, True, 30, FAST)
+        mu.mem_write(f + FLYMODE_OFF, struct.pack("<i", 0))
+        home = (f >> 4) & (SLIDE_SLOTS - 1)
+        mu.mem_write(buf + SLIDE_AT + home * 16, struct.pack("<Qff", f | marks, 3.0, 4.0))
+        for step in ("first engage", "second engage"):
+            n += 1
+            got = hold(f, 3.0, 4.0)
+            keys = [k for k in _slot_keys(mu, buf) if k]
+            if got != "passed" or keys != [want_key] or _counter(mu, buf, CLOSED_AT) != closed:
+                fails.append(f"close over mark {label}, {step}: {got} keys {[hex(k) for k in keys]} closed "
+                             f"{_counter(mu, buf, CLOSED_AT)} (want passed, [{want_key:#x}], {closed})")
+    # a tombstone is not a key with marks: the probe goes on past it to the flyer's own entry
+    mu, hold, _through, buf = _window_rig(contact_code, through_code)
+    _mover(mu, f, True, 30, FAST)
+    mu.mem_write(f + FLYMODE_OFF, struct.pack("<i", 0))
+    home = (f >> 4) & (SLIDE_SLOTS - 1)
+    mu.mem_write(buf + SLIDE_AT + home * 16, struct.pack("<Q", 2))
+    mu.mem_write(buf + SLIDE_AT + ((home + 1) % SLIDE_SLOTS) * 16, struct.pack("<Qff", f | OVER_BIT, 3.0, 4.0))
+    n += 1
+    got = hold(f, 3.0, 4.0)
+    keys = [k for k in _slot_keys(mu, buf) if k]
+    if got != "passed" or keys != [2, f | OVER_BIT | RELEASED_BIT] or _counter(mu, buf, CLOSED_AT) != 1:
+        fails.append(f"close past a tombstone: {got} keys {[hex(k) for k in keys]} closed "
+                     f"{_counter(mu, buf, CLOSED_AT)} (want passed, the tombstone and the one entry released, 1)")
     return fails, n
 
 
@@ -2065,6 +2204,7 @@ opulled:
                 "changed": [r for r in vals if mu.reg_read(r) != vals[r]],
                 "orig": o_n, "orig_ok": o_n == 0 or (o_rcx == fc and o_rsp % 16 == 8),
                 "stops": w_n, "stop_rcx": w_rcx, "stop_ok": w_n == 0 or w_rsp % 16 == 8}
+    run.stop_at = wrapper + len(keep_code)   # [D72] the fake stop-flight after dv_keep (a test hooks it)
     return mu, run, BUF
 
 
@@ -2114,7 +2254,22 @@ def check_spent(code):
         ("held, past a tombstone, driven up", 1, 0, 4, 30, (0.0, -14.0), 7.0, "tomb", 0, True, 1, False, True),
         ("held, past another key", 1, 0, 4, 30, (0.0, -14.0), 14.0, "other", 0, True, 1, False, False),
         ("full table without it", 1, 0, 4, 30, (0.0, -14.0), 7.0, "full", 0, True, 0, False, False),
+        # [D72] an entry that is over: flight movement on the ground is the engine's take-off -- no stop-flight
+        # call, no cap, the lowest not lowered (the players' reports: a flyer that had dived could not lift off)
+        ("over, taking off again, fast", 1, 0, 4, 30, (0.0, -14.0), 7.0, "over", 0, True, 0, False, False),
+        ("over, taking off again, slow", 1, 0, 4, 30, (0.0, -5.0), 7.0, "over", 0, True, 0, False, False),
+        ("over, waiting to lift off", 1, 0, 4, 0, (0.0, -0.01), 7.0, "over", 0, True, 0, False, False),
+        ("over and ended, taking off again", 1, 0, 4, 30, (0.0, -5.0), 7.0, "over_ended", 0, True, 0, False, False),
+        ("over, past another key", 1, 0, 4, 30, (0.0, -5.0), 7.0, "over_other", 0, True, 0, False, False),
+        # [D72] out of flight movement on the ground with an entry that is not over yet: marked over, nothing else
+        ("a ground mover, ended entry", 1, 0, 0, 30, (0.0, -14.0), 7.0, "ended", 0, True, 0, False, False),
+        ("a ground mover past another key", 1, 0, 0, 30, (0.0, -14.0), 7.0, "other", 0, True, 0, False, False),
+        ("mode 0, a ground mover", 0, 0, 0, 30, (0.0, -14.0), 7.0, "held", 0, True, 0, False, False),
+        ("in the air, out of flight movement", 1, 2, 0, 30, (0.0, -14.0), 7.0, "held", 0, True, 0, False, False),
+        ("a ground mover, no flight controller", 1, 0, 0, 30, (0.0, -14.0), 7.0, "held", 0, False, 0, False, False),
     )
+    marks_of = {"ended": RELEASED_BIT, "over": OVER_BIT, "over_other": OVER_BIT,
+                "over_ended": RELEASED_BIT | OVER_BIT}
     for label, mode, layer, fm, state, vel, lowest, entry, at, has_fc, want_stops, want_ran, _was_cap in cases:
         n += 1
         mu, run, buf = _spent_rig(code, keep_code)
@@ -2135,10 +2290,10 @@ def check_spent(code):
             if entry == "tomb":
                 mu.mem_write(buf + slot_at(home), struct.pack("<Q", 2))
                 slot = home + 1
-            elif entry == "other":
+            elif entry in ("other", "over_other"):
                 mu.mem_write(buf + slot_at(home), struct.pack("<Q", other))
                 slot = home + 1
-            key = model | 1 if entry == "ended" else model
+            key = model | marks_of.get(entry, 0)
             mu.mem_write(buf + slot_at(slot), struct.pack("<Qff", key, 3.0, 4.0))
             mu.mem_write(buf + SLIDE_V_AT + (slot % SLIDE_SLOTS) * 4, struct.pack("<f", lowest))
         got = run(fc)
@@ -2175,8 +2330,71 @@ def check_spent(code):
                 bad.append(f"velocity / speeds {[round(v, 4) for v in got_v]} lowest {got_low:.4f} held "
                            f"{_counter(mu, buf, CAPPED_AT)} (want {[round(v, 4) for v in want_v]}, {low:.4f}, "
                            f"{int(held)})")
+            if entry not in (None, "full"):
+                # [D72] the key afterwards: over once the model is on the ground out of flight movement (the stop
+                # ran, or it was a ground mover already), in mode 1, with a flight controller; else as it was
+                marked = mode == 1 and layer == 0 and has_fc and (fm == 0 or ran)
+                # dv_keep, asked by the cave, releases a held slide that is past its window before the stop runs
+                left = held and at > SLIDE_RELEASE_M
+                want_key = key | (OVER_BIT if marked else 0) | (RELEASED_BIT if left else 0)
+                got_key = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(slot), 8)))[0]
+                point = struct.unpack("<ff", bytes(mu.mem_read(buf + slot_at(slot) + 8, 8)))
+                if got_key != want_key or point != (3.0, 4.0):
+                    bad.append(f"key {got_key:#x} point {point} (want {want_key:#x}, (3.0, 4.0))")
+                if entry in ("other", "over_other", "tomb"):
+                    first = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
+                    if first != (2 if entry == "tomb" else other):
+                        bad.append(f"the slot before it became {first:#x}")
         if bad:
             fails.append(f"spent {label}: " + "; ".join(bad))
+    # [D72] the reports as a sequence on one machine: the dive ends (the stop runs, the entry is over), then the
+    # engine puts the flyer in flight movement on the ground again, tick after tick, to take off
+    for label, entry_marks, vel0, lowest in (("ended slide", RELEASED_BIT, (0.0, -5.0), 7.0),
+                                             ("slide ended below the walk speed", 0, (0.0, -2.0), 2.0)):
+        n += 1
+        mu, run, buf = _spent_rig(code, keep_code)
+        _mover(mu, model, True, 30, vel0)
+        mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
+        mu.mem_write(model + POS_OFF, struct.pack("<f", 3.0))
+        mu.mem_write(model + POS_OFF + 8, struct.pack("<f", 4.0))
+        mu.mem_write(fc, struct.pack("<Q", model))
+        mu.mem_write(buf + slot_at(home), struct.pack("<Qff", model | entry_marks, 3.0, 4.0))
+        mu.mem_write(buf + SLIDE_V_AT + home * 4, struct.pack("<f", lowest))
+        first = run(fc)
+        trail = [first.get("stops"), _counter(mu, buf, ENDED_AT)]
+        # what the dive's own last tick left (a held slide is capped once more on it): nothing below may change it
+        capped = _counter(mu, buf, CAPPED_AT)
+        lowest = struct.unpack("<f", bytes(mu.mem_read(buf + SLIDE_V_AT + home * 4, 4)))[0]
+        for vel in ((0.0, -0.01), (0.0, -6.0), (0.0, -14.0)):       # waiting to lift off, then moving off
+            mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
+            mu.mem_write(model + VEL_OFF, struct.pack("<fff", vel[0], 0.0, vel[1]))
+            got = run(fc)
+            vx, _vy, vz = struct.unpack("<fff", bytes(mu.mem_read(model + VEL_OFF, 12)))
+            fm_now = struct.unpack("<i", bytes(mu.mem_read(model + FLYMODE_OFF, 4)))[0]
+            trail += [got.get("stops"), fm_now, round(vz / vel[1], 4) if "fault" not in got else got["fault"]]
+        low_now = struct.unpack("<f", bytes(mu.mem_read(buf + SLIDE_V_AT + home * 4, 4)))[0]
+        key_now = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
+        want = [1, 1] + [0, 4, PULL] * 3
+        if (trail != want or _counter(mu, buf, ENDED_AT) != 1 or _counter(mu, buf, CAPPED_AT) != capped
+                or abs(low_now - lowest) > 1e-6 or key_now != model | entry_marks | OVER_BIT):
+            fails.append(f"spent take-off after the dive ({label}): {trail} ended {_counter(mu, buf, ENDED_AT)} "
+                         f"capped {_counter(mu, buf, CAPPED_AT)} lowest {low_now} key {key_now:#x} (want {want}, 1, "
+                         f"{capped}, {lowest}, {model | entry_marks | OVER_BIT:#x})")
+    # [D72] the slot changes hands while the stop runs (another thread's air charge clears it, another flyer claims
+    # it): the mark is for the key that was asked, so the new owner's entry is left exactly as it is
+    n += 1
+    mu, run, buf = _spent_rig(code, keep_code)
+    _mover(mu, model, True, 30, (0.0, -5.0))
+    mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
+    mu.mem_write(fc, struct.pack("<Q", model))
+    mu.mem_write(buf + slot_at(home), struct.pack("<Qff", model | RELEASED_BIT, 3.0, 4.0))
+    from unicorn import UC_HOOK_CODE
+    mu.hook_add(UC_HOOK_CODE, lambda uc, _a, _s, _d: uc.mem_write(buf + slot_at(home), struct.pack("<Q", other)),
+                begin=run.stop_at, end=run.stop_at)
+    got = run(fc)
+    key_now = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
+    if "fault" in got or got.get("stops") != 1 or key_now != other:
+        fails.append(f"spent slot changed hands during the stop: {got} key {key_now:#x} (want one stop, {other:#x})")
     # an empty FC: the update runs, nothing else
     n += 1
     mu, run, buf = _spent_rig(code, keep_code)
@@ -2213,6 +2431,10 @@ def check_glide(code):
         ("held past a tombstone", 1, 0, 4, True, "tomb", (0.0, -10.4), 14.0, True),
         ("held past another key", 1, 0, 4, True, "other", (0.0, -10.4), 14.0, True),
         ("ended", 1, 0, 4, True, "ended", (0.0, -10.4), 14.0, False),
+        # [D72] an entry that is over is the engine's own take-off: the velocity and the lowest stay
+        ("over, taking off again", 1, 0, 4, True, "over", (0.0, -10.4), 14.0, False),
+        ("over, slower than the old lowest", 1, 0, 4, True, "over", (0.0, -3.0), 14.0, False),
+        ("over and ended", 1, 0, 4, True, "over_ended", (0.0, -10.4), 14.0, False),
         ("no entry", 1, 0, 4, True, None, (0.0, -10.4), 14.0, False),
         ("mode 0", 0, 0, 4, True, "held", (0.0, -10.4), 14.0, False),
         ("in the air", 1, 2, 4, True, "held", (0.0, -10.4), 14.0, False),
@@ -2249,7 +2471,8 @@ def check_glide(code):
                 elif entry == "other":
                     mu.mem_write(BUF + SLIDE_AT + home * 16, struct.pack("<Q", other))
                     slot = home + 1
-                key = ent | 1 if entry == "ended" else ent
+                key = ent | {"ended": RELEASED_BIT, "over": OVER_BIT,
+                             "over_ended": RELEASED_BIT | OVER_BIT}.get(entry, 0)
                 mu.mem_write(BUF + SLIDE_AT + (slot % SLIDE_SLOTS) * 16, struct.pack("<Qff", key, 0.0, 0.0))
                 mu.mem_write(BUF + SLIDE_V_AT + (slot % SLIDE_SLOTS) * 4, struct.pack("<f", lowest))
             for r, v in regs.items():
@@ -2300,7 +2523,8 @@ def _through_and_window(code):
     f3, n3 = check_window_ridden(assemble("dv_contact"), code)
     f4, n4 = check_engaged(assemble("dv_contact"), code)
     f5, n5 = check_engaged_ridden(assemble("dv_contact"), code)
-    return f1 + f2 + f3 + f4 + f5, n1 + n2 + n3 + n4 + n5
+    f6, n6 = check_over_close(assemble("dv_contact"), code)             # [D72]
+    return f1 + f2 + f3 + f4 + f5 + f6, n1 + n2 + n3 + n4 + n5 + n6
 
 
 def _contact_and_window(code):
@@ -2308,7 +2532,8 @@ def _contact_and_window(code):
     f2, n2 = check_window_ridden(code, assemble("dv_through"))
     f3, n3 = check_engaged(code, assemble("dv_through"))
     f4, n4 = check_engaged_ridden(code, assemble("dv_through"))
-    return f1 + f2 + f3 + f4, n1 + n2 + n3 + n4
+    f5, n5 = check_over_close(code, assemble("dv_through"))             # [D72]
+    return f1 + f2 + f3 + f4 + f5, n1 + n2 + n3 + n4 + n5
 
 
 CHECKS = {"dv_through": _through_and_window, "dv_skip": check_skip, "dv_keep": _keep_and_window,
@@ -2451,17 +2676,17 @@ MUTANTS = (
     # [D66 addendum] dv_spent
     ("spent ignores the switch", "dv_spent", "    cmp dword ptr [r10 + 0], 1\n    jne back\n", "    nop\n"),
     ("spent asks in the air", "dv_spent", "    cmp dword ptr [rcx + 0x104], 0\n    jne back\n", "    nop\n"),
-    ("spent asks a ground mover", "dv_spent", "    cmp dword ptr [rcx + 0x710], 0\n    je back\n    mov rax, rcx\n",
-     "    mov rax, rcx\n"),
+    ("spent asks a ground mover", "dv_spent", "    cmp dword ptr [rcx + 0x710], 0\n    je sover\n", ""),
     ("spent asks without an entry", "dv_spent", "    je sfound\n", "    jmp sfound\n"),
-    ("spent ignores an ended entry", "dv_spent", "    and rdx, -2\n", "    nop\n"),
+    ("spent ignores an ended entry", "dv_spent", "    and rdx, -4\n", "    nop\n"),
     ("spent caps an ended entry", "dv_spent", "    test r9b, 1\n    jne sask\n", "    nop\n"),
     # [D71] the hold: raised as well as lowered, lowered before the update by the bodies only
     ("spent never holds", "dv_spent", "    comiss xmm0, xmm5\n    jbe sask\n", "    jmp sask\n"),
     # [D71] dv_glide
     ("glide never sets", "dv_glide", "    comiss xmm0, xmm1\n    jbe gdone\n", "    jmp gdone\n"),
     ("glide ignores the switch", "dv_glide", "    cmp dword ptr [r10 + 0], 1\n    jne gdone\n", "    nop\n"),
-    ("glide sets an ended entry", "dv_glide", "    test r9b, 1\n    jne gdone\n", "    nop\n"),
+    ("glide sets an ended entry", "dv_glide", "    test r9b, 3\n    jne gdone\n",
+     "    test r9b, 2\n    jne gdone\n"),
     ("glide sets in the air", "dv_glide", "    cmp dword ptr [rbx + 0x104], 0\n    jne gdone\n", "    nop\n"),
     ("glide sets a ground mover", "dv_glide", "    cmp dword ptr [rbx + 0x710], 0\n    je gdone\n", "    nop\n"),
     ("glide sets without a flight controller", "dv_glide", "    cmp qword ptr [rbx + 0x128], 0\n    je gdone\n",
@@ -2483,7 +2708,8 @@ MUTANTS = (
      "    movss dword ptr [r10 + rax*4 + 4160], xmm0\npcall:", "    nop\npcall:"),
     ("spent lowest raised before the update", "dv_spent", "    minss xmm0, dword ptr [r10 + rax*4 + 4160]\n",
      "    nop\n"),
-    ("spent lowers an ended entry before the update", "dv_spent", "    test r9b, 1\n    jne pcall\n", "    nop\n"),
+    ("spent lowers an ended entry before the update", "dv_spent", "    test r9b, 3\n    jne pcall\n",
+     "    test r9b, 2\n    jne pcall\n"),
     ("spent lowers in the air before the update", "dv_spent", "    cmp dword ptr [rdx + 0x104], 0\n    jne pcall\n",
      "    nop\n"),
     ("spent pre-check ignores the switch", "dv_spent", "    cmp dword ptr [r10 + 0], 1\n    jne pcall\n", "    nop\n"),
@@ -2506,7 +2732,8 @@ MUTANTS = (
      "    mov r10, qword ptr [rsp + 0x20]\n"),
     ("spent wrong wrapper", "dv_spent", f"    lea rax, [r11 + {WRAPPER_FROM_RESUME:#x}]\n",
      f"    lea rax, [r11 + {WRAPPER_FROM_RESUME + 1:#x}]\n"),
-    ("spent misaligned", "dv_spent", "    sub rsp, 0x20\n    lea rax", "    sub rsp, 0x18\n    lea rax"),
+    ("spent misaligned", "dv_spent", "    sub rsp, 0x30\n    mov qword ptr [rsp + 0x20], rax\n    lea rax",
+     "    sub rsp, 0x28\n    mov qword ptr [rsp + 0x20], rax\n    lea rax"),
     ("spent loses the resume", "dv_spent", "    push r10\n    push r11\n", "    push r10\n    push r10\n"),
     ("spent counts a held model", "dv_spent", "    jne back\n    lock inc", "    nop\n    lock inc"),
     ("spent probes one slot", "dv_spent", "    inc eax\n    and eax, 255\n    dec r8d\n    jne sprobe\n",
@@ -2514,6 +2741,29 @@ MUTANTS = (
     ("spent stops at a tombstone", "dv_spent", "    test r9, r9\n    je back\n",
      "    cmp r9, 2\n    jbe back\n"),
     ("spent probes a full table forever", "dv_spent", "    dec r8d\n    jne sprobe\n", "    jmp sprobe\n"),
+    # [D72] the over mark: the per-tick steps end with the dive
+    ("spent asks an entry that is over (the 2026-11-23 release)", "dv_spent", "    test r9b, 2\n    jne back\n", ""),
+    ("spent never marks after its stop", "dv_spent", "    lock inc dword ptr [r10 + 5188]\nsover:\n",
+     "    lock inc dword ptr [r10 + 5188]\n    jmp back\nsover:\n"),
+    ("spent never marks a ground mover", "dv_spent", "    je sover\n", "    je back\n"),
+    ("spent marks a held model in flight movement", "dv_spent", "    jne back\n    lock inc dword ptr [r10 + 5188]\n",
+     "    jne sover\n    lock inc dword ptr [r10 + 5188]\n"),
+    ("spent loses the slot across the stop", "dv_spent", "    mov rax, qword ptr [rsp + 0x20]\n", ""),
+    ("spent marks the slot before it", "dv_spent", "    lea rdx, [r10 + rax + 64]\n    mov rax, qword ptr [rdx]\n",
+     "    lea rdx, [r10 + rax + 48]\n    mov rax, qword ptr [rdx]\n"),
+    ("spent marks another key's slot", "dv_spent", "    cmp r8, rcx\n    jne back\n    mov r8, rax\n",
+     "    mov r8, rax\n"),
+    ("spent marks released instead of over", "dv_spent", "    or r8, 2\n", "    or r8, 1\n"),
+    ("spent mark drops the key", "dv_spent", "    mov r8, rax\n    or r8, 2\n", "    mov r8, 2\n"),
+    ("spent lowers an entry that is over before the update", "dv_spent", "    test r9b, 3\n    jne pcall\n",
+     "    test r9b, 1\n    jne pcall\n"),
+    ("glide sets an entry that is over", "dv_glide", "    test r9b, 3\n    jne gdone\n",
+     "    test r9b, 1\n    jne gdone\n"),
+    ("window loses an entry that is over", "dv_keep", "    je wtomb\n    and rdx, -3\n", "    je wtomb\n"),
+    ("window takes a tombstone for a key", "dv_keep", "    cmp rdx, 2\n    je wtomb\n", ""),
+    ("close loses an entry that is over", "dv_contact", "    je ctomb\n    and rdx, -3\n", "    je ctomb\n"),
+    ("close takes a tombstone for a key", "dv_contact", "    cmp rdx, 2\n    je ctomb\n", ""),
+    ("through leaves an entry that is over", "dv_through", "    and rdx, -4\n", "    and rdx, -2\n"),
 )
 
 

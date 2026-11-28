@@ -54,8 +54,9 @@ OUT_ROOT = Path(os.environ.get("FLYER_RUNS_DIR", r"D:\Projects\.worktrees\wh3-fl
 PIN_CFG = "pin_probe.cfg"
 # the battle logs the mod and its recorders APPEND to (this run's part is cut out by size)
 APPENDED_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt", "lua_mod_log.txt", "flyer_dive_probe.txt")
-# the probe records a probe pack writes (removed before a run, collected after)
-PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt")
+# the probe records a probe pack writes (removed before a run, collected after); flyer_recharge_probe.txt is
+# tools/probes/recharge_probe.lua's (D72), read with the run's status.txt / hp.txt by tools/probes/recharge_report.py
+PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt", "flyer_recharge_probe.txt")
 # the one report per record type
 REPORTS = {"reflect_probe.txt": "reflect_probe_report.py", "flyer_size_probe.txt": "flyer_size_probe_report.py",
            "pin_probe.txt": "pin_probe_report.py", "flyer_dive_probe.txt": "air_dive_probe_report.py"}

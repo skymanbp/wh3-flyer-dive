@@ -106,6 +106,7 @@ def _once(tag, braced):
     'jmp <tag>_no' when this body already met this flyer in this dive (counted at REPEAT); else falls through,
     the body remembered in the flyer's hit slot (or counted at NOSLOT when the flyer has no slide entry). The
     slide table is probed as dive_cave_asm's _window_test does (key >> 4, open addressing; key | 1 = released
+    and, [D72], key | 2 = over are marks on the same flyer's entry: both are masked off, base.KEY_MASK;
     is the same flyer; an empty slot ends the probe). Uses rax, rcx; r8 / r9 saved."""
     return f"""
     push r8
@@ -121,7 +122,7 @@ def _once(tag, braced):
     mov rcx, qword ptr [rdx + rcx + {base.SLIDE_AT}]
     test rcx, rcx
     je {tag}_none
-    and rcx, 0xfffffffffffffffe
+    and rcx, {base.KEY_MASK & 0xFFFFFFFFFFFFFFFF:#x}
     cmp rcx, r8
     je {tag}_found
     inc eax
@@ -559,6 +560,13 @@ def once_cases(code, word_at, count_at, word, scaled_b, s_cave):
              after=lambda rig: [] if u32(rig, BUF + word_at + REPEAT_REL) == 2 else
              [f"repeats {u32(rig, BUF + word_at + REPEAT_REL)} != 2"])
     scenario("a released entry (key | 1) is the same flyer", with_entry(EA | 1), [True, False])
+    # [D72] dv_spent's over mark is a mark on the same entry: the pair is still remembered, not scaled on every step
+    for marks in (base.OVER_BIT, base.OVER_BIT | base.RELEASED_BIT):
+        scenario(f"an entry that is over (key | {marks}) is the same flyer", with_entry(EA | marks),
+                 [True, False, False],
+                 after=lambda rig: [] if (u32(rig, BUF + word_at + REPEAT_REL), u32(rig, BUF + word_at + NOSLOT_REL))
+                 == (2, 0) else [f"repeats {u32(rig, BUF + word_at + REPEAT_REL)} unremembered "
+                                 f"{u32(rig, BUF + word_at + NOSLOT_REL)} (want 2, 0)"])
 
     def old_dive(rig):
         with_entry()(rig)
@@ -637,14 +645,15 @@ MUTANTS = (
     # [D64] once per soldier
     ("never remembers (every step scaled)", "    jne fa_scan\n", "    jmp fa_scan\n"),
     ("an old dive's bodies kept", "    je fa_same\n", "    jmp fa_same\n"),
-    ("a released entry not matched", "    and rcx, 0xfffffffffffffffe\n", "    nop\n"),
+    ("a released entry not matched", "    and rcx, 0xfffffffffffffffc\n", "    nop\n"),
+    ("an entry that is over not matched", "    and rcx, 0xfffffffffffffffc\n", "    and rcx, 0xfffffffffffffffe\n"),
     ("ring index not wrapped", f"    and eax, {HIT_RING - 1}\n", f"    and eax, {2 * HIT_RING - 1}\n"),
     ("body not written to the ring", "    mov qword ptr [r8 + rax*8 + 16], rbx\n", "    nop\n"),
     ("unremembered not counted", "fa_none:\n    lock inc", "fa_none:\n    jmp fa_go\n    lock inc"),
     ("repeat not counted", "    jne fa_scan\n    lock inc dword ptr [rdx + ", "    jne fa_scan\n    inc dword ptr [rdx + 0x100 + "),
     ("mirrored path never remembers", "    jne fb_scan\n", "    jmp fb_scan\n"),
-    ("probe stops at a tombstone", "    test rcx, rcx\n    je fa_none\n    and rcx, 0xfffffffffffffffe\n",
-     "    cmp rcx, 2\n    je fa_none\n    test rcx, rcx\n    je fa_none\n    and rcx, 0xfffffffffffffffe\n"),
+    ("probe stops at a tombstone", "    test rcx, rcx\n    je fa_none\n    and rcx, 0xfffffffffffffffc\n",
+     "    cmp rcx, 2\n    je fa_none\n    test rcx, rcx\n    je fa_none\n    and rcx, 0xfffffffffffffffc\n"),
 )
 
 

@@ -154,8 +154,9 @@ class SiteTable(unittest.TestCase):
 
     def test_current_and_the_marker(self):
         self.assertTrue(dive_cost_asm.check_site_file(MOD_DIR))
-        self.assertIn("magic = 'FLYDIVE9'", self.text)
-        self.assertEqual(dive_cost_asm.MAGIC, b"FLYDIVE9")
+        self.assertIn("magic = 'FLYDIV10'", self.text)
+        self.assertEqual(dive_cost_asm.MAGIC, b"FLYDIV10")
+        self.assertEqual(len(dive_cost_asm.MAGIC), 8)       # [D72] the buffer keeps eight bytes for it
         self.assertIn("dv_brace = 26, dv_reflect = 5 }", self.text)
         self.assertIn(f"            pattern = '{brace.SITE}',", self.text.splitlines())
         self.assertIn(f"            at = 0, expect = '{brace.STOLEN}',", self.text.splitlines())

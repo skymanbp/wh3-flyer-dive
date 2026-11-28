@@ -1,7 +1,3 @@
-- Braced spears and halberds hold landed flyers better.
-- Flying units no longer lose their orders after a melee is interrupted.
-- MCT: the default of 'Braced mass against a dive' is now 4, and the default of 'Dive slowing against braced units' is now 0. If you changed them before, set them to the new defaults.
+Fixed: a flying unit that had landed once stuttered and could not close in when it was pulled away and sent in again.
 
-- 阵列齐整的长矛、长戟更挡得住落地的飞行部队。
-- 飞行部队近战被打断后不再丢失指令。
-- MCT：「阵列齐整时抵御俯冲的质量倍数」默认改为 4，「俯冲撞上阵列齐整部队时的减速比例」默认改为 0。以前改过这两项的，请改成新默认值。
+修复：飞行部队落过一次地之后，被拉走或拉回再冲锋时会一卡一卡、贴不上敌人。

@@ -2,17 +2,23 @@
 
 Reads a run folder written by flyer_run.py (driver scenario ``recharge`` with ``recharge_away_ms``, plus the
 recharge probe pack): status.txt (the orders), hp.txt (P lines: flyer and target positions, melee, flying),
-flyer_recharge_probe.txt (per flight entity: position, speed, state, layer, flight movement, engage state) and
-flyer_dive.txt (the mod's counters; absent in a vanilla run).
+flyer_recharge_probe.txt (per entity: position, speed, state, layer, flight movement, engage state and, when the
+dive caves are in the game, its slide entry: marks, lowest speed, metres from its first hold; S lines: the slide
+table's totals and the caves' counters) and flyer_dive.txt (the mod's counters; absent in a vanilla run).
 
 Per lane and per attack order: the distance flyer - target at the order, the smallest distance and the seconds
 flying and in melee in its window -- from the order to the lane's next order (move-away or attack), or to the end
 of the record for the last one. Per unit and per attack order, from the probe: samples on the ground in flight
 movement, how often flight movement was switched on while on the ground (a take-off that is ended and asked for
-again shows as many switches), and the mean speed on the ground. Then the counter lines.
+again shows as many switches), and the mean speed on the ground. A probe unit belongs to the lane whose flyer
+(hp.txt) stands where its entities do at the first sample. With slide entries in the record, per unit and attack
+order: when its entries were first held / released / over (seconds after the order, the earliest entity), the
+furthest any entity got from its entry's first hold, the entity-samples on the ground in flight movement with an
+entry that is not over (the dive itself and its end) and with one that is over (a take-off the caves leave alone),
+and how far the "flights ended" counter rose in the window. Then the mod's own counter lines.
 
 A lane FAILS an order when the flyer neither got within REACH_M of its target nor was in melee in the window.
-Exit code 1 when a record is missing or empty, 2 when a lane fails, 0 otherwise.
+Exit code 1 when a record is missing or empty or a lane has no probe unit, 2 when a lane fails, 0 otherwise.
 
 usage: python -P tools/probes/recharge_report.py <run folder>
 """
@@ -21,6 +27,7 @@ import sys
 from pathlib import Path
 
 REACH_M = 12.0
+MATCH_M = 15.0      # a lane's flyer and its probe unit at the first sample: no further apart than this
 
 
 def windows(lane_orders, t_end):
@@ -61,8 +68,10 @@ def push_rows(hp):
 
 
 def probe_rows(text):
-    """({uid: unit key}, {uid: [(t_s, [(x, z, speed, state, layer, flymode, melee)])]})"""
-    units, rows = {}, {}
+    """({uid: unit key}, {uid: [(t_s, [cell])]}, [(t_s, {name: n})], the SLIDE lines); a cell is
+    (x, z, speed, state, layer, flymode, melee, entry, lowest, from_hold) -- entry None when the record has no
+    slide fields, else one of - H R O X"""
+    units, rows, totals, slide = {}, {}, [], []
     for raw in text.splitlines():
         p = raw.split()
         if p[:1] == ["UNIT"] and len(p) >= 3:
@@ -70,22 +79,60 @@ def probe_rows(text):
         elif p[:1] == ["P"] and len(p) >= 4:
             cells = []
             for c in p[3:]:
-                x, z, sp, st, layer, fm, melee = c.split(":")
-                cells.append((float(x), float(z), float(sp), int(st), int(layer), int(fm), int(melee)))
+                f = c.split(":")
+                if len(f) not in (7, 10):
+                    raise SystemExit(f"[recharge_report] a cell with {len(f)} fields: {c!r}")
+                more = (f[7], float(f[8]), float(f[9])) if len(f) == 10 else (None, 0.0, 0.0)
+                cells.append((float(f[0]), float(f[1]), float(f[2]), int(f[3]), int(f[4]), int(f[5]), int(f[6]),
+                              *more))
             rows.setdefault(p[2], []).append((int(p[1]) / 1000.0, cells))
+        elif p[:1] == ["S"] and len(p) >= 3:
+            totals.append((int(p[1]) / 1000.0, {k: int(v) for k, v in (x.split("=") for x in p[2:])}))
+        elif p[:1] == ["SLIDE"]:
+            slide.append(raw.strip())
         elif p[:1] == ["FAIL"]:
             raise SystemExit(f"[recharge_report] the probe reported: {raw}")
-    return units, rows
+    return units, rows, totals, slide
+
+
+def lane_units(push, rows):
+    """{lane: uid}: the probe unit whose entities stand where the lane's flyer does at the lane's first P line"""
+    out = {}
+    for lane, r in push.items():
+        t, fx, fz = r[0][0], r[0][3], r[0][4]       # the driver writes the target's position first, then the flyer's
+        best = None
+        for uid, samples in rows.items():
+            _t, cells = min(samples, key=lambda s: abs(s[0] - t))
+            if not cells:
+                continue
+            cx, cz = sum(c[0] for c in cells) / len(cells), sum(c[1] for c in cells) / len(cells)
+            d = ((cx - fx) ** 2 + (cz - fz) ** 2) ** 0.5
+            if best is None or d < best[0]:
+                best = (d, uid)
+        if best is None or best[0] > MATCH_M or best[1] in out.values():
+            raise SystemExit(f"[recharge_report] MISSING: no probe unit stands where lane {lane}'s flyer does "
+                             f"(nearest: {best})")
+        out[lane] = best[1]
+    return out
+
+
+def first_s(win, t0, marks):
+    """seconds after t0 of the first sample in which an entity's entry is one of marks, or None"""
+    for t, cells in win:
+        if any(c[7] in marks for c in cells):
+            return t - t0
+    return None
 
 
 def main(argv):
     run = Path(argv[0])
     status, hp, probe = need(run, "status.txt"), need(run, "hp.txt"), need(run, "flyer_recharge_probe.txt")
     ords, push = orders(status), push_rows(hp)
-    units, rows = probe_rows(probe)
+    units, rows, totals, slide = probe_rows(probe)
     if not ords or not push or not rows:
         raise SystemExit(f"[recharge_report] MISSING: orders {len(ords)} lanes, P lines {len(push)} lanes, probe "
                          f"{len(rows)} units")
+    of_lane = lane_units(push, rows)
     failed = []
     t_end = max(x[0] for r in push.values() for x in r)
     print(f"window: from each attack order to the lane's next order; reach = within {REACH_M:.0f} m or in melee")
@@ -105,12 +152,13 @@ def main(argv):
             print(f"{lane:4d} attack#{n} {t0:6.1f} {t1 - t0:9.1f} {dist[0]:14.1f} {min(dist):9.1f} {fly_s:9.1f} "
                   f"{melee_s:8.1f}  {'reached' if ok else 'NOT REACHED'}")
     print()
-    print("unit (probe)                                      order      ground+flight samples  flight switched on"
-          " (ground)  mean ground speed")
-    lanes = sorted(ords)
-    for i, uid in enumerate(sorted(rows, key=lambda u: int(u) if u.isdigit() else 0)):
-        lane = lanes[i] if i < len(lanes) else None
-        for t0, t1, n in windows(ords.get(lane, []), t_end):
+    print("lane unit (probe)                                      order      ground+flight samples  flight switched"
+          " on (ground)  mean ground speed")
+    for lane in sorted(ords):
+        uid = of_lane.get(lane)
+        if uid is None:
+            raise SystemExit(f"[recharge_report] MISSING: lane {lane} has orders but no flyer position record")
+        for t0, t1, n in windows(ords[lane], t_end):
             win = [(t, cells) for t, cells in rows[uid] if t0 <= t <= t1]
             ground_fm = switched = 0
             speeds, last = [], {}
@@ -126,7 +174,34 @@ def main(argv):
                     else:
                         last[k] = None
             mean = sum(speeds) / len(speeds) if speeds else float("nan")
-            print(f"{uid:>5} {units.get(uid, '?'):45.45} attack#{n} {ground_fm:22d} {switched:28d} {mean:18.2f}")
+            print(f"{lane:4d} {uid:>5} {units.get(uid, '?'):45.45} attack#{n} {ground_fm:22d} {switched:28d} "
+                  f"{mean:18.2f}")
+    print()
+    has_slide = any(c[7] is not None for samples in rows.values() for _t, cells in samples for c in cells)
+    for line in slide:
+        print(line[:160])
+    if has_slide:
+        print("slide entries (s = seconds after the order; - = never in the window)")
+        print("lane order     held_s  released_s  over_s  furthest_from_hold_m  ground+flight: not over  over  "
+              "flights_ended_in_window")
+        for lane in sorted(ords):
+            uid = of_lane[lane]
+            for t0, t1, n in windows(ords[lane], t_end):
+                win = [(t, cells) for t, cells in rows[uid] if t0 <= t <= t1]
+                far = max((c[9] for _t, cells in win for c in cells if c[7] in ("H", "R")), default=0.0)
+                live = sum(1 for _t, cells in win for c in cells if c[4] == 0 and c[5] != 0 and c[7] in ("H", "R"))
+                over = sum(1 for _t, cells in win for c in cells if c[4] == 0 and c[5] != 0 and c[7] in ("O", "X"))
+                ended = [s["ended"] for t, s in totals if t0 <= t <= t1 and "ended" in s]
+                cols = ["-" if v is None else f"{v:.1f}" for v in (first_s(win, t0, ("H",)),
+                                                                   first_s(win, t0, ("R",)),
+                                                                   first_s(win, t0, ("O", "X")))]
+                print(f"{lane:4d} attack#{n} {cols[0]:>7} {cols[1]:>11} {cols[2]:>7} {far:21.1f} {live:24d} "
+                      f"{over:5d} {ended[-1] - ended[0] if ended else float('nan'):24}")
+        if totals:
+            t, s = totals[-1]
+            print(f"at {t:.1f} s: " + ", ".join(f"{k} {v}" for k, v in s.items()))
+    else:
+        print("no slide entries in this record (a vanilla run, or a probe pack from before they were read)")
     print()
     dive = run / "flyer_dive.txt"
     if dive.is_file() and dive.stat().st_size:

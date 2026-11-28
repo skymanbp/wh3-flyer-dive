@@ -842,8 +842,13 @@ def spent_source():
     [D72] The entry belongs to one landed dive. An entry that is over (OVER_BIT) is left alone: no cap, no
     stop-flight call. An entry that is not over whose model is found on the ground OUT of flight movement -- right
     after the stop asked for here has run, or because the engine ended the flight some other way since the last
-    tick -- is marked over (lock cmpxchg on the key read again, so a slot that changed meanwhile is left). The
-    slot's index is kept across the wrapper call on the stack."""
+    tick -- and no faster than max(the skip speed, its walk speed) -- dv_keep's own bound of a slide, _fast_test --
+    is marked over (lock cmpxchg on the key read again, so a slot that changed meanwhile is left). A model still
+    faster than that is not marked: the engine puts a flyer that is still charging back into flight movement on the
+    next tick, and the stop is asked again, tick after tick, until it has slowed -- what ends the dive in the
+    2026-11-23 release (battle rchg_live: 8.7, 5.3, 2.2, 0 m/s in four samples), and what the first form of this
+    rule (marked at the first stop; battle rchg_fix) lost: the flyer ran on about 10 m. The slot's index is kept
+    across the wrapper call on the stack."""
     c = CALL_SITES["dv_spent"]
     return f"""
 {_spent_pre()}    sub rsp, 0x30
@@ -918,6 +923,14 @@ sask:
     jne back
     lock inc dword ptr [r10 + {c["counter"]}]
 sover:
+{_planar_speed_of("rcx")}    movss xmm1, dword ptr [r10 + {SKIP_SPEED_AT}]
+    mov rdx, qword ptr [rcx + {ENT_RECORD_OFF:#x}]
+    test rdx, rdx
+    je swalk
+    maxss xmm1, dword ptr [rdx + {REC_WALK_OFF:#x}]
+swalk:
+    comiss xmm0, xmm1
+    ja back
     shl rax, 4
     lea rdx, [r10 + rax + {SLIDE_AT}]
     mov rax, qword ptr [rdx]
@@ -2218,7 +2231,9 @@ def check_spent(code):
     engine's ground charge does. Before it, a held entry's lowest becomes min(lowest, the planar speed); after it,
     the held model's planar velocity is set to that lowest (raised or lowered, direction kept) and the four speed
     copies to it, counted at CAPPED_AT; an ended entry, or no held entry, keeps the update's pulled velocity. No wrapper call in mode 0, in the air, for a ground mover, without
-    an entry, for an empty FC, without a flight controller, or on a full table without the model."""
+    an entry, for an empty FC, without a flight controller, or on a full table without the model. [D72] An entry
+    that is over gets none of it; an entry is marked over when its model is on the ground out of flight movement
+    (the stop asked here ran, or it was a ground mover) and no faster than max(the skip speed, its walk speed)."""
     fails, n = [], 0
     keep_code = assemble("dv_keep")
     model, other, fc = 0x501000, 0x503000, 0x508000
@@ -2261,12 +2276,35 @@ def check_spent(code):
         ("over, waiting to lift off", 1, 0, 4, 0, (0.0, -0.01), 7.0, "over", 0, True, 0, False, False),
         ("over and ended, taking off again", 1, 0, 4, 30, (0.0, -5.0), 7.0, "over_ended", 0, True, 0, False, False),
         ("over, past another key", 1, 0, 4, 30, (0.0, -5.0), 7.0, "over_other", 0, True, 0, False, False),
-        # [D72] out of flight movement on the ground with an entry that is not over yet: marked over, nothing else
+        # [D72] out of flight movement on the ground with an entry that is not over yet: marked over once it is
+        # no faster than its walk speed (TEST_WALK; the fake update leaves PULL of the velocity), nothing else.
+        # Still fast: not marked -- the next tick's stop is asked as in the 2026-11-23 release
         ("a ground mover, ended entry", 1, 0, 0, 30, (0.0, -14.0), 7.0, "ended", 0, True, 0, False, False),
         ("a ground mover past another key", 1, 0, 0, 30, (0.0, -14.0), 7.0, "other", 0, True, 0, False, False),
         ("mode 0, a ground mover", 0, 0, 0, 30, (0.0, -14.0), 7.0, "held", 0, True, 0, False, False),
         ("in the air, out of flight movement", 1, 2, 0, 30, (0.0, -14.0), 7.0, "held", 0, True, 0, False, False),
         ("a ground mover, no flight controller", 1, 0, 0, 30, (0.0, -14.0), 7.0, "held", 0, False, 0, False, False),
+        ("a slow ground mover", 1, 0, 0, 30, (0.0, -2.0), 7.0, "held", 0, True, 0, False, False),
+        ("a slow ground mover, ended entry", 1, 0, 0, 30, (0.0, -2.0), 7.0, "ended", 0, True, 0, False, False),
+        ("a slow ground mover past another key", 1, 0, 0, 30, (1.2, -1.6), 7.0, "other", 0, True, 0, False, False),
+        ("a ground mover standing", 1, 0, 0, 0, (0.0, 0.0), 7.0, "held", 0, True, 0, False, False),
+        ("a ground mover just below the walk speed", 1, 0, 0, 30, (0.0, -(TEST_WALK - 0.1) / PULL), 7.0, "ended", 0,
+         True, 0, False, False),
+        ("a ground mover just above the walk speed", 1, 0, 0, 30, (0.0, -(TEST_WALK + 0.1) / PULL), 7.0, "ended", 0,
+         True, 0, False, False),
+        ("a ground mover just above the walk speed, diagonal", 1, 0, 0, 30,
+         (0.6 * (TEST_WALK + 0.1) / PULL, -0.8 * (TEST_WALK + 0.1) / PULL), 7.0, "ended", 0, True, 0, False, False),
+        ("mode 0, a slow ground mover", 0, 0, 0, 30, (0.0, -2.0), 7.0, "held", 0, True, 0, False, False),
+        ("in the air, slow, out of flight movement", 1, 2, 0, 30, (0.0, -2.0), 7.0, "held", 0, True, 0, False,
+         False),
+        ("a slow ground mover, no flight controller", 1, 0, 0, 30, (0.0, -2.0), 7.0, "held", 0, False, 0, False,
+         False),
+        # the stop asked here ran: over only when the model is slow after it
+        ("ended entry, slow: the dive's last stop", 1, 0, 4, 30, (0.0, -2.0), 7.0, "ended", 0, True, 1, True, False),
+        ("held past another key, below the walk speed", 1, 0, 4, 30, (0.0, -2.0), 2.0, "other", 0, True, 1, True,
+         False),
+        ("held past a tombstone, below the walk speed", 1, 0, 4, 30, (0.0, -2.0), 2.0, "tomb", 0, True, 1, True,
+         False),
     )
     marks_of = {"ended": RELEASED_BIT, "over": OVER_BIT, "over_other": OVER_BIT,
                 "over_ended": RELEASED_BIT | OVER_BIT}
@@ -2332,8 +2370,10 @@ def check_spent(code):
                            f"{int(held)})")
             if entry not in (None, "full"):
                 # [D72] the key afterwards: over once the model is on the ground out of flight movement (the stop
-                # ran, or it was a ground mover already), in mode 1, with a flight controller; else as it was
-                marked = mode == 1 and layer == 0 and has_fc and (fm == 0 or ran)
+                # ran, or it was a ground mover already) and no faster than its walk speed, in mode 1, with a
+                # flight controller; else as it was
+                slow = math.hypot(*want_v[:2]) <= max(SKIP_SPEED, TEST_WALK) + 1e-6
+                marked = mode == 1 and layer == 0 and has_fc and (fm == 0 or ran) and slow
                 # dv_keep, asked by the cave, releases a held slide that is past its window before the stop runs
                 left = held and at > SLIDE_RELEASE_M
                 want_key = key | (OVER_BIT if marked else 0) | (RELEASED_BIT if left else 0)
@@ -2347,24 +2387,37 @@ def check_spent(code):
                         bad.append(f"the slot before it became {first:#x}")
         if bad:
             fails.append(f"spent {label}: " + "; ".join(bad))
-    # [D72] the reports as a sequence on one machine: the dive ends (the stop runs, the entry is over), then the
-    # engine puts the flyer in flight movement on the ground again, tick after tick, to take off
-    for label, entry_marks, vel0, lowest in (("ended slide", RELEASED_BIT, (0.0, -5.0), 7.0),
-                                             ("slide ended below the walk speed", 0, (0.0, -2.0), 2.0)):
+    # [D72] the reports as a sequence on one machine: the dive ends -- the stop is asked on every tick the engine
+    # has the flyer back in flight movement, until it is slow (then the entry is over) -- and after that the engine
+    # puts the flyer in flight movement on the ground again, tick after tick, to take off: nothing is asked
+    for label, entry_marks, lowest, braking in (
+            # the ticks of the dive's end: (velocity before the tick, over after it)
+            ("ended slide, braked over three ticks", RELEASED_BIT, 7.0,
+             (((0.0, -8.7), False), ((0.0, -5.3), False), ((0.0, -2.2), True))),
+            ("ended slide, slow at its first stop", RELEASED_BIT, 7.0, (((0.0, -2.0), True),)),
+            ("slide ended below the walk speed", 0, 2.0, (((0.0, -2.0), True),))):
         n += 1
         mu, run, buf = _spent_rig(code, keep_code)
-        _mover(mu, model, True, 30, vel0)
-        mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
+        _mover(mu, model, True, 30, braking[0][0])
         mu.mem_write(model + POS_OFF, struct.pack("<f", 3.0))
         mu.mem_write(model + POS_OFF + 8, struct.pack("<f", 4.0))
         mu.mem_write(fc, struct.pack("<Q", model))
         mu.mem_write(buf + slot_at(home), struct.pack("<Qff", model | entry_marks, 3.0, 4.0))
         mu.mem_write(buf + SLIDE_V_AT + home * 4, struct.pack("<f", lowest))
-        first = run(fc)
-        trail = [first.get("stops"), _counter(mu, buf, ENDED_AT)]
+        trail, want = [], []
+        for vel, over in braking:
+            mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
+            mu.mem_write(model + VEL_OFF, struct.pack("<fff", vel[0], 0.0, vel[1]))
+            got = run(fc)
+            key_now = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
+            trail += [got.get("stops"), struct.unpack("<i", bytes(mu.mem_read(model + FLYMODE_OFF, 4)))[0],
+                      bool(key_now & OVER_BIT), (key_now & KEY_MASK) == model]
+            want += [1, 0, over, True]
+        ended = _counter(mu, buf, ENDED_AT)
         # what the dive's own last tick left (a held slide is capped once more on it): nothing below may change it
         capped = _counter(mu, buf, CAPPED_AT)
         lowest = struct.unpack("<f", bytes(mu.mem_read(buf + SLIDE_V_AT + home * 4, 4)))[0]
+        key_end = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
         for vel in ((0.0, -0.01), (0.0, -6.0), (0.0, -14.0)):       # waiting to lift off, then moving off
             mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
             mu.mem_write(model + VEL_OFF, struct.pack("<fff", vel[0], 0.0, vel[1]))
@@ -2372,19 +2425,40 @@ def check_spent(code):
             vx, _vy, vz = struct.unpack("<fff", bytes(mu.mem_read(model + VEL_OFF, 12)))
             fm_now = struct.unpack("<i", bytes(mu.mem_read(model + FLYMODE_OFF, 4)))[0]
             trail += [got.get("stops"), fm_now, round(vz / vel[1], 4) if "fault" not in got else got["fault"]]
+            want += [0, 4, PULL]
         low_now = struct.unpack("<f", bytes(mu.mem_read(buf + SLIDE_V_AT + home * 4, 4)))[0]
         key_now = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
-        want = [1, 1] + [0, 4, PULL] * 3
-        if (trail != want or _counter(mu, buf, ENDED_AT) != 1 or _counter(mu, buf, CAPPED_AT) != capped
-                or abs(low_now - lowest) > 1e-6 or key_now != model | entry_marks | OVER_BIT):
-            fails.append(f"spent take-off after the dive ({label}): {trail} ended {_counter(mu, buf, ENDED_AT)} "
-                         f"capped {_counter(mu, buf, CAPPED_AT)} lowest {low_now} key {key_now:#x} (want {want}, 1, "
-                         f"{capped}, {lowest}, {model | entry_marks | OVER_BIT:#x})")
+        if (trail != want or ended != len(braking) or _counter(mu, buf, ENDED_AT) != ended
+                or _counter(mu, buf, CAPPED_AT) != capped or abs(low_now - lowest) > 1e-6
+                or key_now != key_end or key_end != model | entry_marks | OVER_BIT):
+            fails.append(f"spent take-off after the dive ({label}): {trail} ended {ended} -> "
+                         f"{_counter(mu, buf, ENDED_AT)} capped {capped} -> {_counter(mu, buf, CAPPED_AT)} lowest "
+                         f"{lowest} -> {low_now} key {key_end:#x} -> {key_now:#x} (want {want}, {len(braking)}, key "
+                         f"{model | entry_marks | OVER_BIT:#x})")
+    # [D72] the bound of "slow" is max(the skip speed, the walk speed of the model's record), dv_keep's own: a
+    # ground mover with an ended entry, the speed the update leaves, the record's walk speed (None: no record)
+    for label, after, walk, over in (("no record, above the skip speed", 1.5, None, False),
+                                     ("no record, below the skip speed", SKIP_SPEED * 0.6, None, True),
+                                     ("a fast walker, below its walk speed", 4.5, 6.0, True),
+                                     ("a fast walker, above its walk speed", 6.5, 6.0, False),
+                                     ("a slow walker, below the skip speed", SKIP_SPEED * 0.8, 0.2, True),
+                                     ("a slow walker, above the skip speed", SKIP_SPEED * 1.2, 0.2, False)):
+        n += 1
+        mu, run, buf = _spent_rig(code, keep_code)
+        _mover(mu, model, True, 30, (0.0, -after / PULL), walk=walk)
+        mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 0))
+        mu.mem_write(fc, struct.pack("<Q", model))
+        mu.mem_write(buf + slot_at(home), struct.pack("<Qff", model | RELEASED_BIT, 3.0, 4.0))
+        got = run(fc)
+        key_now = struct.unpack("<Q", bytes(mu.mem_read(buf + slot_at(home), 8)))[0]
+        want_key = model | RELEASED_BIT | (OVER_BIT if over else 0)
+        if "fault" in got or got.get("stops") != 0 or key_now != want_key:
+            fails.append(f"spent over bound ({label}): {got} key {key_now:#x} (want no stop, {want_key:#x})")
     # [D72] the slot changes hands while the stop runs (another thread's air charge clears it, another flyer claims
     # it): the mark is for the key that was asked, so the new owner's entry is left exactly as it is
     n += 1
     mu, run, buf = _spent_rig(code, keep_code)
-    _mover(mu, model, True, 30, (0.0, -5.0))
+    _mover(mu, model, True, 30, (0.0, -2.0))       # slow after the stop: the mark is reached
     mu.mem_write(model + FLYMODE_OFF, struct.pack("<i", 4))
     mu.mem_write(fc, struct.pack("<Q", model))
     mu.mem_write(buf + slot_at(home), struct.pack("<Qff", model | RELEASED_BIT, 3.0, 4.0))
@@ -2746,8 +2820,16 @@ MUTANTS = (
     ("spent never marks after its stop", "dv_spent", "    lock inc dword ptr [r10 + 5188]\nsover:\n",
      "    lock inc dword ptr [r10 + 5188]\n    jmp back\nsover:\n"),
     ("spent never marks a ground mover", "dv_spent", "    je sover\n", "    je back\n"),
-    ("spent marks a held model in flight movement", "dv_spent", "    jne back\n    lock inc dword ptr [r10 + 5188]\n",
-     "    jne sover\n    lock inc dword ptr [r10 + 5188]\n"),
+    ("spent marks a model that is still fast (the first form of D72, battle rchg_fix)", "dv_spent",
+     "    comiss xmm0, xmm1\n    ja back\n", ""),
+    ("spent marks only a model that is still fast", "dv_spent", "    comiss xmm0, xmm1\n    ja back\n",
+     "    comiss xmm0, xmm1\n    jbe back\n"),
+    ("spent over ignores the walk speed", "dv_spent", "    maxss xmm1, dword ptr [rdx + 0x1c]\n", ""),
+    ("spent over ignores the skip speed", "dv_spent", "    maxss xmm1, dword ptr [rdx + 0x1c]\n",
+     "    movss xmm1, dword ptr [rdx + 0x1c]\n"),
+    ("spent over reads a missing record", "dv_spent", "    test rdx, rdx\n    je swalk\n", ""),
+    ("spent over looks at x only", "dv_spent", "    sqrtss xmm0, xmm0\n    movss xmm1, dword ptr [r10 + 16]\n",
+     "    movss xmm0, dword ptr [rcx + 0xe0]\n    movss xmm1, dword ptr [r10 + 16]\n"),
     ("spent loses the slot across the stop", "dv_spent", "    mov rax, qword ptr [rsp + 0x20]\n", ""),
     ("spent marks the slot before it", "dv_spent", "    lea rdx, [r10 + rax + 64]\n    mov rax, qword ptr [rdx]\n",
      "    lea rdx, [r10 + rax + 48]\n    mov rax, qword ptr [rdx]\n"),

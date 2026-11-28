@@ -1512,9 +1512,17 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
 - The rule (maintainer's route under the players' report, not a new owner ruling): the per-tick steps belong to one
   landed dive. A slide entry carries a second mark, "over" (bit 1 of its key), set by `dv_spent` when it finds the
   entry's model on the ground out of flight movement -- right after the stop it asked for has run, or on a later tick
-  when the engine ended the flight some other way. An entry that is over is left alone by `dv_spent` (no lowering, no
+  when the engine ended the flight some other way -- and no faster than max(the skip speed, its walk speed), the bound
+  `dv_keep` already uses for a slide. An entry that is over is left alone by `dv_spent` (no lowering, no
   cap, no stop-flight call) and by `dv_glide`. Nothing else changes: the hold caves and `dv_brace` read the entry as
   before (held or released), and `dv_through` clears it at the next charge in the air, so the next dive is a new slide.
+- Why "no faster than its walk speed" (added the same day, after the first battles): the first form marked the entry
+  over at the first stop. In the 2026-11-23 release a dive that has left its 20 m window is stopped on every tick the
+  engine puts the still-charging flyer back into flight movement, which brakes it within a few ticks (battle
+  rchg_live, feral manticore: 8.7, 5.3, 2.2, 0 m/s in four 0.1 s samples). With the first form only the first of those
+  stops was made and the manticore ran on about 10 m at 10 m/s before it turned back (battle rchg_fix). The end of a
+  dive is not what the players reported and is not to change here: the stops go on until the flyer is slow, and only
+  then is the entry over. Numbers of both forms: `docs/HISTORY.md` RECHARGE-1128.
 - The multiplayer tag changes: FLYDIVE9 -> FLYDIV10 (FLYDIVE9 is released).
 - Not changed here, noted for the owner: the hold caves and `dv_brace` also take "on the ground, in flight movement" for
   a landed dive (shipped 2026-11-14 / 2026-11-20, no report against them). They only answer the engine's own calls and

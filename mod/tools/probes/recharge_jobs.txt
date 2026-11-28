@@ -1,0 +1,13 @@
+# The recharge runs of D72 (docs/HISTORY.md RECHARGE-1128): a flyer that has landed once is pulled back and sent in
+# again. Scenario recharge: attack at 4.3 s; move 60 m back at 46.3 s and 78.3 s; attack again at 54.3 s and 86.3 s.
+# A template: put the packs in a lane folder, replace <lane> with it, then from mod/:
+#   python -P tools/pipelines/flyer_run.py list <this file's copy>
+# then per run folder:  python -P tools/probes/recharge_report.py <runs>/<label>
+# Packs (the driver refuses a test pack without its movement recorder):
+#   <lane>/fix/flyer_dive_takeoff.pack        python -P tools/pipelines/build_air_dive_minimod.py --probe --out ...
+#   <lane>/live/flyer_dive_takeoff.pack       the published pack, entry by entry, plus the recorder
+#   <lane>/vanilla/flyer_dive_probe_only.pack python -P tools/pipelines/build_air_dive_minimod.py --probe-only --out ...
+#   <lane>/recharge_probe.pack                python -P tools/probes/make_probe_pack.py tools/probes/recharge_probe.lua ...
+recharge_fix --deploy <lane>/fix/flyer_dive_takeoff.pack=flyer_dive_takeoff.pack --deploy <lane>/recharge_probe.pack=flyer_recharge_probe.pack -- --test-pack flyer_dive_takeoff.pack --pack-after flyer_recharge_probe.pack --memreader --scenario recharge --cmd recharge_ms=50000,recharge_away_ms=8000,recharge_count=2,recharge_gap_ms=32000,push_ms=117000,away_m=60 --target wh_main_emp_inf_swordsmen --flyers wh2_main_hef_mon_star_dragon,wh2_dlc10_def_mon_feral_manticore_0,wh2_dlc15_hef_inf_mistwalkers_griffon_knights_0,wh_main_brt_cav_pegasus_knights
+recharge_live --deploy <lane>/live/flyer_dive_takeoff.pack=flyer_dive_takeoff.pack --deploy <lane>/recharge_probe.pack=flyer_recharge_probe.pack -- --test-pack flyer_dive_takeoff.pack --pack-after flyer_recharge_probe.pack --memreader --scenario recharge --cmd recharge_ms=50000,recharge_away_ms=8000,recharge_count=2,recharge_gap_ms=32000,push_ms=117000,away_m=60 --target wh_main_emp_inf_swordsmen --flyers wh2_main_hef_mon_star_dragon,wh2_dlc10_def_mon_feral_manticore_0,wh2_dlc15_hef_inf_mistwalkers_griffon_knights_0,wh_main_brt_cav_pegasus_knights
+recharge_vanilla --deploy <lane>/vanilla/flyer_dive_probe_only.pack=flyer_dive_probe_only.pack --deploy <lane>/recharge_probe.pack=flyer_recharge_probe.pack -- --test-pack flyer_dive_probe_only.pack --pack-after flyer_recharge_probe.pack --memreader --scenario recharge --cmd recharge_ms=50000,recharge_away_ms=8000,recharge_count=2,recharge_gap_ms=32000,push_ms=117000,away_m=60 --target wh_main_emp_inf_swordsmen --flyers wh2_main_hef_mon_star_dragon,wh2_dlc10_def_mon_feral_manticore_0,wh2_dlc15_hef_inf_mistwalkers_griffon_knights_0,wh_main_brt_cav_pegasus_knights

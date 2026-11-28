@@ -31,7 +31,7 @@
 - **等主人定**：上传主模组（只换文件）、更新说明的文字、给两位玩家的回复（只起草，主人自己发）。
 - 没做：真人手打；妙影巨龙形态没单独测（测的是星龙、野生蝎尾狮、狮鹫骑士、飞马骑士）。
 - 复测用的东西都在仓库里：探针 `mod/tools/probes/recharge_probe.lua`、建探针包 `make_probe_pack.py`、报告 `recharge_report.py`；
-  场景参数与包的建法在 RECHARGE-1128。
+  三局的清单（场景参数、各包怎么建）`mod/tools/probes/recharge_jobs.txt`。
 
 ## 已发布：分支 `brace-once-1122`（D64；2026-11-22 上午并进 `main`、主模组上传、推送，UPLOAD-1122b）
 

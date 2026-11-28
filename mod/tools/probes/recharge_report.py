@@ -182,8 +182,9 @@ def main(argv):
         print(line[:160])
     if has_slide:
         print("slide entries (s = seconds after the order; - = never in the window)")
+        # the last column is the caves' one counter for the whole battle: the same number on every lane of a window
         print("lane order     held_s  released_s  over_s  furthest_from_hold_m  ground+flight: not over  over  "
-              "flights_ended_in_window")
+              "flights_ended_all_lanes")
         for lane in sorted(ords):
             uid = of_lane[lane]
             for t0, t1, n in windows(ords[lane], t_end):

@@ -844,11 +844,14 @@ def spent_source():
     after the stop asked for here has run, or because the engine ended the flight some other way since the last
     tick -- and no faster than max(the skip speed, its walk speed) -- dv_keep's own bound of a slide, _fast_test --
     is marked over (lock cmpxchg on the key read again, so a slot that changed meanwhile is left). A model still
-    faster than that is not marked: the engine puts a flyer that is still charging back into flight movement on the
-    next tick, and the stop is asked again, tick after tick, until it has slowed -- what ends the dive in the
-    2026-11-23 release (battle rchg_live: 8.7, 5.3, 2.2, 0 m/s in four samples), and what the first form of this
-    rule (marked at the first stop; battle rchg_fix) lost: the flyer ran on about 10 m. The slot's index is kept
-    across the wrapper call on the stack."""
+    faster than that is not marked: whenever the engine puts a flyer that is still fast back into flight movement,
+    the stop is asked again, as in the 2026-11-23 release (the case the D66 addendum was made for). So nothing
+    changes while the flyer is fast; the per-tick steps end once it has been slow on the ground, which every
+    landed flyer is before it can take off again. (The first form marked at the first stop; both forms reached
+    every target in the game, battles rchg_fix and rchg2_fix. What a flyer does between the release of its slide
+    and its stop -- brake at once or run on about 10 m as a ground mover -- is the engine's and happens with the
+    release itself: battles rchg_live and rchg2_live.) The slot's index is kept across the wrapper call on the
+    stack."""
     c = CALL_SITES["dv_spent"]
     return f"""
 {_spent_pre()}    sub rsp, 0x30

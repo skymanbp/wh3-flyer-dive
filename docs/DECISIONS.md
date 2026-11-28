@@ -1503,7 +1503,7 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   per-tick steps of D66 / D71 (`dv_spent` before and after the flight update, `dv_glide`) take "on the ground (+0x104 0),
   in flight movement (+0x710 not 0), with an entry" for a landed dive. That state is not only a landed dive: a flyer
   on the ground that is ordered away or onto a far target is in flight movement +0x710 = 4 for 2.7-14.8 s before it
-  leaves the ground (measured 2026-11-12, `docs/HISTORY.md` 第 472 行, 5 battles x 4 lanes). So after its first dive, every
+  leaves the ground (measured 2026-11-12, `docs/HISTORY.md` §C11 AIR-DIVE-W16, 「起飞卡在哪」, 5 battles x 4 lanes). So after its first dive, every
   tick of every later take-off: an ended entry gets the stop-flight call (the flight movement is ended, the engine asks
   for it again, the next tick ends it again); a held entry has its velocity set to the old slide's lowest speed, which
   the step before the update lowers to the speed of a standing flyer. The flyer cannot leave the ground, so it never

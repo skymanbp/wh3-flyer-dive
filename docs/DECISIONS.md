@@ -1532,3 +1532,18 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
 - Not changed here, noted for the owner: the hold caves and `dv_brace` also take "on the ground, in flight movement" for
   a landed dive (shipped 2026-11-14 / 2026-11-20, no report against them). They only answer the engine's own calls and
   contacts while the flyer is faster than its walk speed inside the 20 m window, or touching a braced soldier.
+
+### D73 · Circling past a single-entity target is left alone; the Celestial General's flying mounts are reproduced first (2026-11-30)
+
+> Two players on the Workshop page after the 2026-11-28 update. 天赐, 2026-11-29: 「打单体有点问题，经常飞过去绕一圈砸地」.
+> VEZNAN Ganlanodel, 2026-11-30: 「昊天将军的第三还是第四个坐骑会失去地上冲锋的能力 然后一直在天上飞和试图落地 几乎无法追逃 …
+> 大概一周前出现此情况」. Owner, 2026-11-30: 「打单体那个，我觉得应该就是转向能力的问题，而且这个有可能是游戏本身的设计，改了反而像是
+> 作弊，没必要死磕。另外一个问题看看能不能复刻」.
+
+- Flying past a single-entity target and circling back is not changed: the owner reads it as the flyer's turning
+  ability, likely the game's own design; changing it would read as a cheat.
+- The Celestial General report is reproduced in the game before any change. His mounts in order (installed
+  `land_units`): on foot, Cathayan horse, jade longma (`wh3_main_cth_mnt_jade_longma_hero` -> entity
+  `wh_main_flying_pegasus_hero_blood`, fly speed 10.5), celestial lion (`wh3_dlc24_cth_mnt_celestial_lion` -> entity
+  `wh3_dlc24_cth_mon_celestial_lion`, fly speed 8.5); the 3rd and 4th both fly and both are covered by the dive rules.
+  If it reproduces, the cause is found with probes; if it does not, that is reported and nothing is changed.

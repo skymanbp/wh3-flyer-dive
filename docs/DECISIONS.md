@@ -1560,6 +1560,7 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   "flyer go" message. Changing the live page still needs the owner's consent in this session (D6).
 - Asked in this session who changes the four titles: 「首先，中文实际上是有接口的。HAR就用过。你需要更新一下。其次，我来改，你把要改的发给我。」
   The owner changes all four; the session hands over the texts and reads the pages back afterwards.
+  After "flyer go" the owner said 「你来改吧」 (2026-12-01): consent for the session to change these four titles, this once (D6).
 - Correction to D22: a language slot other than the default can be written by a tool. The HAR repo's
   `mod/tools/pipelines/workshop_ugc.py` calls `ISteamUGC::SetItemUpdateLanguage("schinese")` before `SetItemTitle` /
   `SetItemDescription`; its `docs/HISTORY.md` records the Chinese title and description written that way and the

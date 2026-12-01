@@ -1547,3 +1547,22 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   `wh_main_flying_pegasus_hero_blood`, fly speed 10.5), celestial lion (`wh3_dlc24_cth_mnt_celestial_lion` -> entity
   `wh3_dlc24_cth_mon_celestial_lion`, fly speed 8.5); the 3rd and 4th both fly and both are covered by the dive rules.
   If it reproduces, the cause is found with probes; if it does not, that is reported and nothing is changed.
+
+### D74 · Both Workshop titles start with "Renyi's" / 「Renyi的」; covers unchanged (2026-12-01)
+
+> Owner, 2026-12-01, relayed by the Better Retreat session: 「标题前面也加个“Renyi's/Renyi的”。另外，har和飞行俯冲mod也这么改。」,
+> 「飞行俯冲的封面图不用改，只用改标题就行。」, 「我飞行俯冲和har都各开了一个session，让他们把该改的改好。按顺序一个个来改。」
+
+- The English title of each item gets the prefix `Renyi's `, the Simplified Chinese title the prefix `Renyi的`; the
+  rest of each title, the descriptions and the images stay as they are. This replaces D20's "the titles keep the
+  old name". Both live items: main 3840651516 and SFO submod 3843730179 (`workshop/README.md`).
+- Order across the owner's mods: Better Retreat, then HAR, then this one; nothing goes online here before the
+  "flyer go" message. Changing the live page still needs the owner's consent in this session (D6).
+- Asked in this session who changes the four titles: 「首先，中文实际上是有接口的。HAR就用过。你需要更新一下。其次，我来改，你把要改的发给我。」
+  The owner changes all four; the session hands over the texts and reads the pages back afterwards.
+- Correction to D22: a language slot other than the default can be written by a tool. The HAR repo's
+  `mod/tools/pipelines/workshop_ugc.py` calls `ISteamUGC::SetItemUpdateLanguage("schinese")` before `SetItemTitle` /
+  `SetItemDescription`; its `docs/HISTORY.md` records the Chinese title and description written that way and the
+  English title read back untouched. Not run from this repo.
+- Live titles read 2026-12-01, per language: the SFO submod's Simplified Chinese page shows the English title (its
+  description there is Chinese); the other three matched `title.txt` before this change.

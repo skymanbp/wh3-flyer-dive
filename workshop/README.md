@@ -8,15 +8,18 @@ one language slot of one item. Descriptions are Steam BBCode, not Markdown.
 |---|---|---|---|---|
 | Flying Charge Overhaul (`flyer_dive_takeoff.pack`) | 3840651516 | English | `flyer_dive/en/title.txt` | `flyer_dive/en/description.txt` |
 | Flying Charge Overhaul (`flyer_dive_takeoff.pack`) | 3840651516 | Simplified Chinese | `flyer_dive/zh/title.txt` | `flyer_dive/zh/description.txt` |
+| SFO Compatibility (`!flyer_dive_takeoff_sfo.pack`) | 3843730179 | English | `flyer_dive_sfo/en/title.txt` | `flyer_dive_sfo/en/description.txt` |
+| SFO Compatibility (`!flyer_dive_takeoff_sfo.pack`) | 3843730179 | Simplified Chinese | `flyer_dive_sfo/zh/title.txt` | `flyer_dive_sfo/zh/description.txt` |
 
 Before publishing:
 
-* There is no second item: the balance submod of 2026-11-17 was withdrawn
-  (`docs/DECISIONS.md` D10). Breath while engaged and the mass cut are back in the
-  one pack; breath while engaged is a Mod Configuration Tool setting, default on.
+* The balance submod of 2026-11-17 was withdrawn (`docs/DECISIONS.md` D10); the
+  second item is the SFO submod (D56–D58). Breath while engaged is in the one main
+  pack, as a Mod Configuration Tool setting, default on.
 * The texts are the live page of 2026-11-17 split by language, with the changes the
   owner passed one by one on 2026-11-19 (`docs/DECISIONS.md` D20, `docs/HISTORY.md`
-  PAGE-1119b) and three edits of his own (D21, PAGE-1119c). The titles keep the old name.
+  PAGE-1119b) and three edits of his own (D21, PAGE-1119c). Titles start with
+  "Renyi's" / 「Renyi的」 (D74).
   The page says what the mod does, in few words: no sentences about fixes or about how a
   rule is computed (D21). Change a sentence only with the owner.
 * `flyer_dive/changenote.txt` is the update note of the next upload. Steam has one

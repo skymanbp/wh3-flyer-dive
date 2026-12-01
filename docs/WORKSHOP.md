@@ -7,10 +7,11 @@
 
 | 条目 | 工坊编号 | 包 | 状态 |
 |---|---|---|---|
-| 飞兽俯冲冲锋重做（工坊标题保持原名，D20；包内设置页叫「飞兽俯冲与近战起飞」） | 3840651516 | `flyer_dive_takeoff.pack`（2026-11-19 起；此前的版本叫 `ld_air_dive.pack`，D9） | 公开；现行版本见 `docs/STATUS.md` |
+| Renyi的飞兽俯冲冲锋重做（标题前缀 D74；包内设置页叫「飞兽俯冲与近战起飞」） | 3840651516 | `flyer_dive_takeoff.pack`（2026-11-19 起；此前的版本叫 `ld_air_dive.pack`，D9） | 公开；现行版本见 `docs/STATUS.md` |
+| Renyi的飞兽俯冲冲锋重做 - SFO 兼容（D56–D58、D74） | 3843730179 | `!flyer_dive_takeoff_sfo.pack` | 公开；现行版本见 `docs/STATUS.md` |
 
 - 游戏的应用编号：1142710。
-- 前置条目：memreader Plus，3811098873（页面上声明）。只有这一个条目：平衡子模组已撤回（D10）。
+- 前置条目：memreader Plus，3811098873（页面上声明）。平衡子模组已撤回（D10）；第二个条目是 SFO 子模组（D56–D58）。
 - 标签：`mod` 和 `battle`（主人 2026-11-17 定）。没有 `mod` 标签的条目，订阅后在官方启动器里勾不上。
 - 鸣谢写法：memreader Plus 的作者写作 Druwski（GitHub 名 PKozdra）；memreader 写 Cpecific。
 
@@ -19,8 +20,9 @@
 - 文字放在仓库里：`workshop/<条目>/<语言>/title.txt` 与 `description.txt`，哪份进哪个语言槽见 `workshop/README.md`。
 - 英文版里只有英文，简体中文版里只有中文。说明用 Steam 的 BBCode（`[h1]`、`[list]`、`[*]`、`[b]`、`[url=…]`），不是 Markdown。
 - 中文用游戏客户端自己的说法，写之前查 `local_cn.pack`。
-- 2026-11-19 起线上的默认语言栏是英文页。上传工具（vdf 里的 `title`、`description`）只写默认栏；别的语言栏在网页上
-  「编辑标题和描述」里切到那种语言后粘贴，由主人做（D22）。先传文件再贴的话，贴好之前那种语言的玩家看到的是默认栏。
+- 2026-11-19 起线上的默认语言栏是英文页。steamcmd（vdf 里的 `title`、`description`）只写默认栏；别的语言栏有两种写法：
+  主人在网页「编辑标题和描述」里切到那种语言后粘贴（D22）；或经游戏的 `steam_api64.dll` 调 `ISteamUGC::SetItemUpdateLanguage`
+  （`schinese`）再写标题、说明，不用登录 steamcmd，桌面客户端要在线（HAR 仓库的 `workshop_ugc.py` 写成过；本仓库没有这个工具，D74）。先传文件再贴的话，贴好之前那种语言的玩家看到的是默认栏。
 - 还没实现的规则不写成已有。页面只写模组为玩家做了什么，话要短；修 bug 式的句子、规则怎么算的细节不写（D21）。
 
 ## 上传步骤（用 steamcmd）

@@ -57,13 +57,15 @@ PIN_CFG = "pin_probe.cfg"
 # every BUSY_POLL_S seconds, at most BUSY_WAIT_S seconds (a short pytest of another lane no longer costs a run)
 BUSY_WAIT_S, BUSY_POLL_S = 300, 5
 # the battle logs the mod and its recorders APPEND to (this run's part is cut out by size)
-APPENDED_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt", "lua_mod_log.txt", "flyer_dive_probe.txt")
+# [PATCH-906 2026-12-08] + flyer_land.txt (the bobbing fix as its own feature, battle/mod/flyer_land.lua)
+APPENDED_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt", "lua_mod_log.txt", "flyer_dive_probe.txt",
+                 "flyer_land.txt")
 # the probe records a probe pack writes (removed before a run, collected after); flyer_recharge_probe.txt is
 # tools/probes/recharge_probe.lua's (D72), read with the run's status.txt / hp.txt by tools/probes/recharge_report.py
 # [PATCH-906 2026-12-08] + smallflyer_pos3.txt (tools/probes/pos3_probe.lua, read by tools/probes/ref_report.py) and
 # flyer_flags906.txt (the lane's order-flag probe), so the driver, not a hand, removes and collects them
 PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt", "flyer_recharge_probe.txt",
-                 "smallflyer_pos3.txt", "flyer_flags906.txt")
+                 "smallflyer_pos3.txt", "flyer_flags906.txt", "flyer_brace906.txt")   # [PATCH-906] + braced probe
 # the one report per record type
 REPORTS = {"reflect_probe.txt": "reflect_probe_report.py", "flyer_size_probe.txt": "flyer_size_probe_report.py",
            "pin_probe.txt": "pin_probe_report.py", "flyer_dive_probe.txt": "air_dive_probe_report.py"}

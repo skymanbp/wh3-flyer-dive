@@ -394,7 +394,32 @@ def pack_entries(probe=False, db_pack=None):
 CONTROL_PACK_NAME = "flyer_control_improvements.pack"
 
 
-def control_pack_entries(db_pack=None):
+# [PATCH-906 2026-12-08] the bobbing fix as its own feature (pipelines/land_commit_asm.py): campaign entry (the
+# multiplayer agreement), battle entry, the module and the generated site table
+LAND_SCRIPTS = (
+    "script/battle/mod/flyer_land.lua",
+    "script/campaign/mod/flyer_land.lua",
+    "script/campaign/flyer_dive/lib/land.lua",
+    "script/campaign/flyer_dive/data/land_site.lua",
+)
+
+
+def land_entries(mod_dir=MOD_DIR, game_dir=GAME_DIR):
+    """The bobbing-fix scripts; refuses a site table not generated from the current source and an installed exe
+    that does not hold the site exactly once with its bytes (land_commit_asm.check_exe)."""
+    import land_commit_asm
+    land_commit_asm.check_site_file(mod_dir)
+    land_commit_asm.check_exe(Path(game_dir).parent / "Warhammer3.exe")
+    out = []
+    for rel in LAND_SCRIPTS:
+        disk = mod_dir / rel
+        if not disk.is_file():
+            raise SystemExit(f"[air_dive_minimod] REFUSING: {disk} missing")
+        out.append((rel, disk.read_bytes().replace(b"\r\n", b"\n")))
+    return out
+
+
+def control_pack_entries(db_pack=None, with_land=False):
     """``(entries, info)`` of the control pack: take-off scripts + site table, the breath switch with the installed
     game's usage-flag table, entity rows changing only air_dive_rules.CONTROL_ENTITY_COLUMNS and the two locomotion
     rows. No dive scripts, no animation tables, no land_units / mounts / culture / registry rows."""
@@ -403,13 +428,14 @@ def control_pack_entries(db_pack=None):
     usage, removed, breath = usage_entries(db_pack.parent)
     switch = breath_switch_entries(removed)
     takeoff = takeoff_entries()
-    entries = dbs + usage + switch + takeoff
+    land = land_entries() if with_land else []
+    entries = dbs + usage + switch + takeoff + land
     paths = [p for p, _d in entries]
     twice = sorted({p for p in paths if paths.count(p) > 1})
     if twice:
         raise SystemExit(f"[air_dive_minimod] REFUSING: {twice} shipped twice")
     return entries, {"n_ent": n_ent, "n_loco": n_loco, "usage_rows_removed": len(removed),
-                     "breath_abilities": len(breath), "n_takeoff": len(takeoff)}
+                     "breath_abilities": len(breath), "n_takeoff": len(takeoff), "n_land": len(land)}
 
 
 def main(argv=None):
@@ -425,6 +451,8 @@ def main(argv=None):
     ap.add_argument("--takeoff", action="store_true",
                     help="with --probe-only: also ship the take-off rule scripts "
                          "(the A/B arm); the full build always ships them")
+    ap.add_argument("--with-land", action="store_true",
+                    help="[PATCH-906] with --control: also ship the bobbing fix (lib/land.lua)")
     ap.add_argument("--impact-stage", choices=air_dive_rules.IMPACT_STAGES,
                     default=air_dive_rules.IMPACT_STAGE,
                     help="AIR-DIVE-W16 comparison builds (default: the shipped stage)")
@@ -440,11 +468,12 @@ def main(argv=None):
     if args.control:
         if Path(args.out).name != CONTROL_PACK_NAME:
             raise SystemExit(f"[air_dive_minimod] REFUSING: {args.out} must be named {CONTROL_PACK_NAME}")
-        entries, info = control_pack_entries()
+        entries, info = control_pack_entries(with_land=args.with_land)
         size = write_pack_file(args.out, entries, PACK_TYPE_MOD)
         print(f"wrote {args.out} ({size} bytes): control pack, {info['n_ent']} flyer entity rows (control columns "
               f"only), {info['n_loco']} locomotion rows, {info['usage_rows_removed']} melee/grounded rows off "
-              f"{info['breath_abilities']} breath abilities, take-off scripts {info['n_takeoff']}")
+              f"{info['breath_abilities']} breath abilities, take-off scripts {info['n_takeoff']}, "
+              f"bobbing-fix scripts {info['n_land']}")
         return
     if Path(args.out).name != MAIN_PACK_NAME:
         raise SystemExit(f"[air_dive_minimod] REFUSING: {args.out} must be named {MAIN_PACK_NAME} "

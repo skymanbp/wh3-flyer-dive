@@ -516,6 +516,36 @@ def parse_hp(text):
     return out, fails
 
 
+def parse_flyer(text):
+    """[PATCH-906 2026-12-08, report §R] {lane: [(t_s, unary_hp, men_alive, x, z, flying, routing)]} from the driver's
+    FH lines (the flyer's own state every 100 ms), plus the FHFAIL lines. hp_at works on these rows too (t, hp
+    first)."""
+    out, fails = {}, []
+    for raw in (text or "").splitlines():
+        p = raw.split()
+        if len(p) == 9 and p[0] == "FH":
+            out.setdefault(int(p[2]), []).append((int(p[1]) / 1000.0, float(p[3]), int(p[4]), float(p[5]),
+                                                  float(p[6]), p[7] == "true", p[8] == "true"))
+        elif p and p[0] == "FHFAIL":
+            fails.append(raw)
+    for rows in out.values():
+        rows.sort()
+    return out, fails
+
+
+def flyer_numbers(rows, t0):
+    """The flyer's own hit-point loss after a touchdown at t0 (what the bodies hit, a braced line's reflection
+    among them, did to it), or (None, why)."""
+    h0 = hp_at(rows, t0, before=True)
+    h1 = hp_at(rows, t0 + PLOUGH_WINDOW_S, before=False)
+    h5 = hp_at(rows, t0 + LATE_WINDOW_S, before=False)
+    if h0 is None or h1 is None or h5 is None:
+        return None, (f"no flyer hit-point sample within {HP_MATCH_S}s of touchdown {t0}s, "
+                      f"+{PLOUGH_WINDOW_S}s or +{LATE_WINDOW_S}s")
+    return {"flyer_hp_at_touchdown": round(h0[1], 4), "flyer_hp_loss_1_5s": round(h0[1] - h1[1], 4),
+            "flyer_hp_loss_5s": round(h0[1] - h5[1], 4), "flyer_men_lost_5s": h0[2] - h5[2]}, None
+
+
 def hp_at(rows, t, before):
     """The hp sample nearest t on the given side (before: last <= t, else
     first >= t), within HP_MATCH_S; None if there is none."""
@@ -566,6 +596,12 @@ def judge(status_lines, probe_text, hp_text, lanes_expected=len(FLYERS),
         reasons.append("the driver wrote no target hit-point record")
     for ln in hp_fails[:3]:
         reasons.append("driver hp call failed: " + ln)
+    # [PATCH-906 2026-12-08, report §R] the flyer's own record is required too (a driver Lua older than §R has none)
+    fl_rows, fl_fails = parse_flyer(hp_text)
+    if not fl_rows:
+        reasons.append("the driver wrote no flyer hit-point record (FH lines; driver Lua older than PATCH-906 §R?)")
+    for ln in fl_fails[:3]:
+        reasons.append("driver flyer call failed: " + ln)
     for word in ("harness_loaded", "phase Deployed", "DONE"):
         if not has(status_lines, word):
             reasons.append(f"driver never wrote '{word}'")
@@ -665,6 +701,12 @@ def judge(status_lines, probe_text, hp_text, lanes_expected=len(FLYERS),
                 lane["status"], lane["why"] = "FAIL", why
             else:
                 lane.update(nums)
+            if fl_rows:
+                fnums, fwhy = flyer_numbers(fl_rows.get(i, []), r["t"])
+                if fnums is None:
+                    lane["status"], lane["why"] = "FAIL", fwhy
+                else:
+                    lane.update(fnums)
         if lane["status"] != "OK":
             reasons.append(f"lane {i} ({f_key}): {lane['why']}")
         lanes_out.append(lane)
@@ -874,6 +916,7 @@ def print_engage(result):
 TAKEOFF_LOG = GAME_ROOT / "flyer_takeoff.txt"
 TAKEOFF_SITE = Path(__file__).resolve().parents[2] / "script" / "campaign" / "flyer_dive" / "data" / "takeoff_site.lua"
 CYCLE_LEAVE_S = 6.0      # an away order's "left melee" / "flying" are looked for this long (cycle_back_ms default)
+CYCLE_MOVED_M = 10.0     # [PATCH-906 §R] an away order the unit's centre did not leave by this much in that time
 
 
 def effective_scenario(scenario, cmd):
@@ -959,6 +1002,9 @@ def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=Non
     rows, fails = parse_cycle(hp_text)
     for ln in fails[:3]:
         reasons.append("driver cycle sample failed: " + ln)
+    # [PATCH-906 2026-12-08, report §R] where the flyer goes after each away order (FH lines; a record without them
+    # reports None: the PATCH-906 slot-2 records predate them and stay re-judgeable)
+    fl_rows, _fl_fails = parse_flyer(hp_text)
     lanes = lane_uids(status_lines)
     for i in range(1, lanes_expected + 1):
         lane = {"lane": i, "flyer": lanes.get(i, (None, None, None))[1]}
@@ -980,14 +1026,22 @@ def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=Non
 
             def first(pred):
                 return next((round(r[0] - t, 1) for r in at if pred(r)), None)
-            per.append({"order": n, "t": t, "in_melee_at_order": at[0][2], "flying_at_order": at[0][1],
-                        "left_melee_s": first(lambda r: not r[2]), "flying_s": first(lambda r: r[1]),
-                        "routing": any(r[3] for r in at), "shattered": any(r[4] for r in at)})
+            entry = {"order": n, "t": t, "in_melee_at_order": at[0][2], "flying_at_order": at[0][1],
+                     "left_melee_s": first(lambda r: not r[2]), "flying_s": first(lambda r: r[1]),
+                     "routing": any(r[3] for r in at), "shattered": any(r[4] for r in at)}
+            fl = [r for r in fl_rows.get(i, []) if t <= r[0] <= t + CYCLE_LEAVE_S]
+            # the unit's centre moved this far from where it was at the order (None: no FH record)
+            entry["moved_m"] = (round(((fl[-1][3] - fl[0][3]) ** 2 + (fl[-1][4] - fl[0][4]) ** 2) ** 0.5, 1)
+                                if fl else None)
+            per.append(entry)
         lane["away_orders"] = per
         lane["away_from_melee"] = sum(1 for a in per if a.get("in_melee_at_order"))
         lane["left_melee_within_window"] = sum(1 for a in per if a.get("in_melee_at_order")
                                                and a.get("left_melee_s") is not None)
         lane["routed"] = any(r[3] or r[4] for r in samples)
+        # [PATCH-906 §R] D67's question: away orders after which the unit did not get CYCLE_MOVED_M away (not routing)
+        lane["away_not_moved"] = (sum(1 for a in per if a.get("moved_m") is not None and a["moved_m"] < CYCLE_MOVED_M
+                                      and not a.get("routing")) if fl_rows else None)
         lane["status"] = "OK" if not why else "FAIL"
         if why:
             lane["why"] = "; ".join(why)
@@ -1027,7 +1081,8 @@ def print_cycle(result):
     for ln in result["lanes"]:
         print(f"  lane {ln['lane']} {ln['flyer']} {ln['status']}{': ' + ln['why'] if ln.get('why') else ''} "
               f"away orders {len(ln.get('away_orders', []))}, from melee {ln.get('away_from_melee')}, "
-              f"left melee within {CYCLE_LEAVE_S:g} s {ln.get('left_melee_within_window')}, routed {ln.get('routed')}")
+              f"left melee within {CYCLE_LEAVE_S:g} s {ln.get('left_melee_within_window')}, routed {ln.get('routed')}, "
+              f"not {CYCLE_MOVED_M:g} m away {ln.get('away_not_moved')}")
     for r in result["reasons"]:
         print("  reason:", r)
 

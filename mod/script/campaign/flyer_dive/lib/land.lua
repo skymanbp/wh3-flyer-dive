@@ -28,7 +28,22 @@ local function failed(why)
     return nil, state.why
 end
 
+-- [PATCH-906 2026-12-08, D77] The full mod (Flying Charge Overhaul, flyer_dive_takeoff.pack) contains this fix as its
+-- dive cave dv_commit, on the same engine site. With both mods enabled the full mod acts and this feature stands
+-- down before anything is searched or allocated: the full mod is present when its dive site table loads. Returns
+-- the reason, or nil. / 完整模组已含此修正（同一位点）：两者都开时本功能在查找位点之前就不装。
+local FULL_MOD_SITE = "script/campaign/flyer_dive/data/dive_site"
+function M.full_mod_present()
+    local ok, t = pcall(require, FULL_MOD_SITE)
+    if ok and type(t) == "table" and t.feature == "dive" then
+        return "standing down: Flying Charge Overhaul is loaded and already contains this fix"
+    end
+    return nil
+end
+
 local function search()
+    local standing_down = M.full_mod_present()
+    if standing_down then return nil, standing_down end
     local mr = mr_()
     if not mr then
         return nil, "memreader_plus did not load (" .. tostring(_G.memreader_plus_load_error or "no reason given") .. ")"
@@ -86,6 +101,12 @@ local function installed() return cave.installed(mr_(), site, sites) end
 -- Never throws. / 装洞或找到本会话已装的洞；返回缓冲区。
 function M.install(log_fn)
     if type(log_fn) == "function" then log = log_fn end
+    local standing_down = M.full_mod_present()           -- [D77] not an error: the full mod does this itself
+    if standing_down then
+        state.status, state.why = "off", standing_down
+        say(standing_down)
+        return nil, standing_down
+    end
     local api, why = M.prepare()
     if not api then return failed("not installed: " .. tostring(why)) end
     local ok, buf, reason = pcall(function()

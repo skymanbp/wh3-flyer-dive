@@ -28,7 +28,8 @@ import build_air_dive_minimod as mini  # noqa: E402 -- same reason (pipelines/)
 import flyer_db  # noqa: E402 -- same reason
 
 DB_PACK = mini.GAME_DIR / "db.pack"
-ENT_PATH = f"db\\{mini.ENTITY_TABLE}\\{mini.FRAGMENT}"
+# [PATCH-906 2026-12-08, D77] the control pack's own fragment name (it loses to the full mod's, D57)
+ENT_PATH = f"db\\{mini.ENTITY_TABLE}\\{mini.CONTROL_FRAGMENT}"
 USAGE_PATH = f"db\\{air_dive_rules.USAGE_FLAGS_TABLE}\\{air_dive_rules.USAGE_FLAGS_FRAGMENT}"
 
 
@@ -46,7 +47,7 @@ class ControlPack(unittest.TestCase):
     def test_ships_the_kept_features(self):
         for p in list(mini.TAKEOFF_SCRIPTS) + list(mini.BREATH_SWITCH_SCRIPTS) + [
                 air_dive_rules.BREATH_SWITCH_LUA_PATH, USAGE_PATH, ENT_PATH,
-                f"db\\{mini.LOCOMOTION_TABLE}\\{mini.FRAGMENT}"]:
+                f"db\\{mini.LOCOMOTION_TABLE}\\{mini.CONTROL_FRAGMENT}"]:
             with self.subTest(path=p):
                 self.assertEqual(self.paths.count(p), 1)
         site = self.data[air_dive_rules.TAKEOFF_SITE_LUA_PATH].decode("utf-8")
@@ -74,6 +75,51 @@ class ControlPack(unittest.TestCase):
     def test_usage_table_is_the_installed_games(self):
         writer_usage, _removed, _b = mini.usage_entries(DB_PACK.parent)
         self.assertEqual(self.data[USAGE_PATH], dict(writer_usage)[USAGE_PATH])
+
+
+class BesideTheFullMod(unittest.TestCase):
+    """[PATCH-906 2026-12-08, D77] The full mod contains the control mod. With both enabled the full mod acts and the
+    control mod does nothing, without errors: its pack and fragment names sort after the full mod's (D57: the name
+    that sorts first wins a row and a path); every path it shares with the full pack is the same bytes (the scripts,
+    the site table, the breath switch, the usage-flag data__); its db fragments are its own; its one extra feature
+    (the bobbing fix) stands down when the full mod's dive site table loads (test_land_commit)."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not DB_PACK.is_file():
+            raise RuntimeError(f"required installed db.pack missing: {DB_PACK}")
+        cls.control = dict(mini.control_pack_entries(DB_PACK, with_land=True)[0])
+        usage, removed, _b = mini.usage_entries(DB_PACK.parent)
+        cls.full_shared = dict(mini.takeoff_entries() + mini.breath_switch_entries(removed) + usage
+                               + mini.dive_rule_entries())
+
+    def test_names_sort_after_the_full_mod(self):
+        for ours, full in ((mini.CONTROL_PACK_NAME, mini.MAIN_PACK_NAME), (mini.CONTROL_FRAGMENT, mini.FRAGMENT)):
+            with self.subTest(name=ours):
+                self.assertGreater(ours, full)
+                self.assertGreater(ours.lower(), full.lower())
+
+    def test_shared_paths_are_the_same_bytes(self):
+        shared = sorted(set(self.control) & set(self.full_shared))
+        self.assertIn(air_dive_rules.TAKEOFF_SITE_LUA_PATH, shared)
+        self.assertIn(USAGE_PATH, shared)
+        for p in shared:
+            with self.subTest(path=p):
+                self.assertEqual(self.control[p], self.full_shared[p])
+
+    def test_own_db_fragments_and_no_dive_file(self):
+        db = [p for p in self.control if p.startswith("db\\")]
+        self.assertTrue(db)
+        for p in db:
+            with self.subTest(path=p):
+                self.assertTrue(p.endswith("\\" + mini.CONTROL_FRAGMENT) or p == USAGE_PATH, p)
+                self.assertFalse(p.endswith("\\" + mini.FRAGMENT), p)
+        self.assertNotIn("script/campaign/flyer_dive/data/dive_site.lua", self.control)
+
+    def test_the_build_refuses_a_name_that_would_win(self):
+        src = (TOOLS_DIR / "pipelines" / "build_air_dive_minimod.py").read_text("utf-8")
+        self.assertIn("must sort after {_full} (the full mod wins, D57)", src)
+        self.assertIn('CONTROL_PACK_NAME = "flyer_unit_control.pack"', src)
 
 
 class NextSlotRecords(unittest.TestCase):

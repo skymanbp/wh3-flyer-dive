@@ -39,15 +39,19 @@ def _probe(lanes):
     return "\n".join(out) + "\n"
 
 
-def _hp(lanes, loss_at_touchdown=0.05):
+def _hp(lanes, loss_at_touchdown=0.05, flyer_loss=0.02, flyer=True):
     """[AIR-DIVE-W14] the driver's hp file: each target loses
-    loss_at_touchdown right after the touchdown at 3.5 s (_probe: k=25)."""
+    loss_at_touchdown right after the touchdown at 3.5 s (_probe: k=25).
+    [PATCH-906 §R] with ``flyer`` the FH lines too: the flyer loses ``flyer_loss`` from 4.0 s."""
     out = []
     for i in range(1, len(lanes) + 1):
         for k in range(0, 120):
             t_ms = 1000 + k * 100
             hp = 1.0 if t_ms <= 3500 else 1.0 - loss_at_touchdown
             out.append(f"H {t_ms} {i} {hp:.5f} {120 if hp == 1.0 else 114}")
+            if flyer:
+                fhp = 1.0 if t_ms < 4000 else 1.0 - flyer_loss
+                out.append(f"FH {t_ms} {i} {fhp:.5f} 1 0.00 {-60.0 + k:.2f} {'true' if k < 25 else 'false'} false")
     return "\n".join(out) + "\n"
 
 
@@ -132,6 +136,26 @@ class Judge(unittest.TestCase):
         st = _status(LANES) + ["40 FAIL charge 2 order: boom"]
         res = adt.judge(st, _probe(LANES), _hp(LANES), N)
         self.assertEqual(res["verdict"], "FAIL")
+
+    # [PATCH-906 2026-12-08, report §R] the flyer's own hit points after touchdown (what a braced line does to it)
+    def test_flyer_loss_is_measured(self):
+        res = adt.judge(_status(LANES), _probe(LANES), _hp(LANES, flyer_loss=0.03), N)
+        self.assertEqual(res["verdict"], "PASS", res["reasons"])
+        for ln in res["lanes"]:
+            self.assertAlmostEqual(ln["flyer_hp_loss_1_5s"], 0.03)
+            self.assertAlmostEqual(ln["flyer_hp_loss_5s"], 0.03)
+            self.assertEqual(ln["flyer_hp_at_touchdown"], 1.0)
+
+    def test_missing_flyer_record_fails(self):
+        res = adt.judge(_status(LANES), _probe(LANES), _hp(LANES, flyer=False), N)
+        self.assertEqual(res["verdict"], "FAIL")
+        self.assertTrue(any("no flyer hit-point record" in r for r in res["reasons"]), res["reasons"])
+
+    def test_driver_lua_writes_the_flyer_line(self):
+        text = (TOOLS / "pipelines" / "air_dive_autotest.lua").read_text("utf-8")
+        self.assertIn('return fmt("FH %d %d %.5f %d %.2f %.2f %s %s", now, i, u:unary_hitpoints(), '
+                      'u:number_of_men_alive(),', text)
+        self.assertIn('fmt("FHFAIL %d %d %s", now, i, tostring(line))', text)
 
 
 class PackOrder(unittest.TestCase):
@@ -464,6 +488,22 @@ class CycleJudge(unittest.TestCase):
         for name, kw in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.judge(**kw)["verdict"], "FAIL", name)
+
+    def test_flyer_movement_after_an_away_order(self):
+        """[PATCH-906 §R] with FH lines: lane 1 moves 2 m per sample after the away order (12.3 s), lane 2 stays."""
+        fh = [f"FH {t} {i} 1.00000 60 0.00 {((t - 12300) / 50.0 if (i == 1 and t >= 12300) else 0.0):.2f} false false"
+              for t in range(1400, 94300, 100) for i in (1, 2)]
+        res = self.judge(hp=_cycle_hp() + "\n".join(fh) + "\n")
+        self.assertEqual(res["verdict"], "PASS", res["reasons"])
+        a1, a2 = res["lanes"][0]["away_orders"][0], res["lanes"][1]["away_orders"][0]
+        self.assertEqual((a1["moved_m"], a2["moved_m"]), (120.0, 0.0))
+        self.assertEqual((res["lanes"][0]["away_not_moved"], res["lanes"][1]["away_not_moved"]), (0, 1))
+        # without FH lines the movement is not known (None), never 0
+        self.assertIsNone(self.judge()["lanes"][0]["away_not_moved"])
+        # a unit that stays because it routs is a rout (D67 addendum 2), not a lost order
+        routs = _cycle_hp().replace(" 2 1.00000 60 1.00000 120 false false false false",
+                                    " 2 1.00000 60 1.00000 120 false false true false")
+        self.assertEqual(self.judge(hp=routs + "\n".join(fh) + "\n")["lanes"][1]["away_not_moved"], 0)
 
     def test_last_battle_of_the_record_counts(self):
         older = TAKEOFF_OK.replace("unmatched 0", "unmatched 9")

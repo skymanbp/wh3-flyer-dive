@@ -165,10 +165,11 @@ def _installed_entities(db_pack):
         db_pack, ENTITY_TABLE, "air_dive_minimod", remedy="before overriding it")
 
 
-def db_entries(db_pack, keep=(), only=None):
+def db_entries(db_pack, keep=(), only=None, fragment=FRAGMENT):
     """``keep``: entity columns left as the base has them ([D56] the SFO submod keeps SFO's mass and
     flying_charge_speed); the main pack passes none. Dropped after the rule, not passed as ``declared``: the rule
-    cuts a declared mass too (a character spec's), and keep must mean untouched."""
+    cuts a declared mass too (a character spec's), and keep must mean untouched. ``fragment``: the fragment name
+    ([PATCH-906, D77] the control pack's own, CONTROL_FRAGMENT)."""
     rows, header, replay = _installed_entities(db_pack)
     ent = _entity_writer(header)
     for row, raw in zip(rows, replay):
@@ -189,8 +190,8 @@ def db_entries(db_pack, keep=(), only=None):
     for row in air_dive_rules.flyer_locomotion_rows(loco_rows):
         loco.add_row(row)
     return [
-        (f"db\\{ENTITY_TABLE}\\{FRAGMENT}", ent.build()),
-        (f"db\\{LOCOMOTION_TABLE}\\{FRAGMENT}", loco.build()),
+        (f"db\\{ENTITY_TABLE}\\{fragment}", ent.build()),
+        (f"db\\{LOCOMOTION_TABLE}\\{fragment}", loco.build()),
     ], len(ent.rows), len(loco.rows)
 
 
@@ -389,9 +390,18 @@ def pack_entries(probe=False, db_pack=None):
     return entries, info
 
 
-# [PATCH-906 2026-12-08, D75 split proposal] The control pack: everything but the charge-through that vanilla 9.0.6
-# does itself (docs/research/2026-12-08-patch-906.md section L). Working name; the published name is the owner's.
-CONTROL_PACK_NAME = "flyer_control_improvements.pack"
+# [PATCH-906 2026-12-08, D75 split proposal; D77] The control pack: the control features of the full mod
+# (docs/research/2026-12-08-patch-906.md sections L, R). The full mod contains all of it, so with both enabled the full
+# mod must act. Measured rule (D57): the pack or fragment whose name sorts first wins a row (and a file path). The
+# control pack's own name and fragment therefore sort AFTER the full mod's (pack flyer_dive_takeoff.pack, fragment
+# flyer_dive_takeoff), plain and case-blind; its shared scripts are the same files as the full mod's, and its one
+# extra feature (the bobbing fix, lib/land.lua) stands down when the full mod's dive site table loads.
+# Working names; flyer_control_improvements.pack (the first working name) sorted first and would have won.
+CONTROL_PACK_NAME = "flyer_unit_control.pack"
+CONTROL_FRAGMENT = "flyer_unit_control"
+for _ours, _full in ((CONTROL_PACK_NAME, MAIN_PACK_NAME), (CONTROL_FRAGMENT, FRAGMENT)):
+    if not (_ours > _full and _ours.lower() > _full.lower()):
+        raise SystemExit(f"[air_dive_minimod] REFUSING: {_ours} must sort after {_full} (the full mod wins, D57)")
 
 
 # [PATCH-906 2026-12-08] the bobbing fix as its own feature (pipelines/land_commit_asm.py): campaign entry (the
@@ -424,7 +434,7 @@ def control_pack_entries(db_pack=None, with_land=False):
     game's usage-flag table, entity rows changing only air_dive_rules.CONTROL_ENTITY_COLUMNS and the two locomotion
     rows. No dive scripts, no animation tables, no land_units / mounts / culture / registry rows."""
     db_pack = GAME_DIR / "db.pack" if db_pack is None else Path(db_pack)
-    dbs, n_ent, n_loco = db_entries(db_pack, only=air_dive_rules.CONTROL_ENTITY_COLUMNS)
+    dbs, n_ent, n_loco = db_entries(db_pack, only=air_dive_rules.CONTROL_ENTITY_COLUMNS, fragment=CONTROL_FRAGMENT)
     usage, removed, breath = usage_entries(db_pack.parent)
     switch = breath_switch_entries(removed)
     takeoff = takeoff_entries()

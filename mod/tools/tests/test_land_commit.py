@@ -88,7 +88,14 @@ function mr.add(p, n) return p + n end
 function mr.tostring(p) return string.format("%016X", p) end
 function mr.is_null(p) return p == nil or p == 0 end
 local installed_buf, given_seen = nil, nil
+-- [PATCH-906 2026-12-08, D77] the full mod's dive site table: the repository holds it, the control pack does not.
+-- Every case but "full" hides it (as in a game with only the control pack); "full" loads the real file.
+if CASE ~= "full" then
+    package.preload["script/campaign/flyer_dive/data/dive_site"] = function() error("not in this pack set") end
+end
+local patched = 0
 function mr.patcher(owner)
+    patched = patched + 1
     local h = {}
     function h:sites(entries)
         local api = {}
@@ -108,7 +115,11 @@ end
 _G.memreader_plus = mr
 local land = require("script/campaign/flyer_dive/lib/land")
 local buf, why = land.install(print)
-if not buf then print("REFUSED " .. tostring(why)); return end
+if not buf then
+    print("REFUSED " .. tostring(why))
+    print(("PATCHED %d ALLOCS %d PREPARED %s"):format(patched, allocs, tostring(land.prepare(print))))
+    return
+end
 print(("BUF %X MAGIC %s RESUME %X"):format(buf, mr.read(buf, 8, 8), given_seen.ln_commit.resume))
 mr.write(buf, 52, mr.uint32(7))
 land.arm(buf)
@@ -145,6 +156,14 @@ class LandModule(unittest.TestCase):
         out = self.run_lua("missing")
         self.assertIn("REFUSED", out)
         self.assertIn("ln_commit not usable: pattern found 0 times", out)
+
+    def test_stands_down_when_the_full_mod_is_loaded(self):
+        """[PATCH-906 2026-12-08, D77] with the full mod's dive site table loadable, the bobbing fix installs nothing,
+        asks memreader for nothing, allocates nothing, and says why without an ERROR line."""
+        out = self.run_lua("full")
+        self.assertIn("REFUSED standing down: Flying Charge Overhaul is loaded and already contains this fix", out)
+        self.assertIn("PATCHED 0 ALLOCS 0 PREPARED nil", out)
+        self.assertNotIn("ERROR", out)
 
 
 class Entries(unittest.TestCase):

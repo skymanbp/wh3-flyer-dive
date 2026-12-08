@@ -745,6 +745,15 @@ local function run()
             else
                 hp_buf[#hp_buf + 1] = fmt("HFAIL %d %d %s", now, i, tostring(hp))
             end
+            -- [PATCH-906 2026-12-08, report §R] the FLYER too: "FH <ms> <lane> <unary hp> <men> <x> <z> <flying>
+            -- <routing>" (what a braced line does to a diving flyer; where the flyer goes after an order, D67)
+            local okf, line = pcall(function()
+                local u = lane.flyer.unit
+                local p = u:position()
+                return fmt("FH %d %d %.5f %d %.2f %.2f %s %s", now, i, u:unary_hitpoints(), u:number_of_men_alive(),
+                    p:get_x(), p:get_z(), tostring(u:is_currently_flying()), tostring(u:is_routing()))
+            end)
+            hp_buf[#hp_buf + 1] = okf and line or fmt("FHFAIL %d %d %s", now, i, tostring(line))
         end
         if hp_ticks % 10 == 0 then hp_flush() end
     end, 100, "flyer_dive_autotest_hp")

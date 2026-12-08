@@ -1632,3 +1632,8 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
   3840651516 and 3843730179 and saves each language slot before and after in
   `D:/Projects/.worktrees/wh3-reto/chain24/opening_line/`; this lane does not read the pages through the Steam client
   and syncs `workshop/flyer_dive*/en|zh/description.txt` to the live text once that change is done.
+- **Label, twice changed the same day.** First the owner asked for a label in front of the paragraph:
+  "[b]My standard opening:[/b] " / 「[b]固定开场白：[/b]」 (live 15:18). Then: 「开场白改成“日常祝福/My obligatory
+  wishes”」, and for a less awkward English he picked "Obligatory greeting" in a choice question. Live now on both
+  flyer items: "[b]Obligatory greeting:[/b] " (English) and 「[b]日常祝福：[/b]」 (Chinese), the sentence unchanged.
+  Byte-exact live texts: `D:/Projects/.worktrees/wh3-reto/chain24/opening_line/relabel_work/<item>_<lang>_after.txt`.

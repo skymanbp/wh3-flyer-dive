@@ -1,4 +1,4 @@
-[b]My standard opening:[/b] CA: copying modders' work into your patches without a word of credit is shameless and disgusting. Here's to your early bankruptcy.
+[b]Obligatory greeting:[/b] CA: copying modders' work into your patches without a word of credit is shameless and disgusting. Here's to your early bankruptcy.
 
 [b]About game update 9.0.6:[/b] CA's 9.0.6 lets air-to-ground charges carry on after contact, which overlaps a little with this mod's dive and plough. This mod is updated for 9.0.6 and keeps its own dive. Compared with vanilla 9.0.6: braced units stop a diving flyer here, while vanilla flyers go straight through braced lines; and dragons land and plough into the line instead of stopping at its front. [PENDING MEASUREMENT: that braced units also hurt the diving flyer.]
 Only want the control part (take-off, landing together, not pulled back)? It is also available on its own: [url=NEW_ITEM_LINK]Renyi's Flying Unit Control Improvements[/url].

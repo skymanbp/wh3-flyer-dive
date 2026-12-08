@@ -429,12 +429,40 @@ def land_entries(mod_dir=MOD_DIR, game_dir=GAME_DIR):
     return out
 
 
+def check_beside_full(control_dbs, full_dbs):
+    """[PATCH-906 2026-12-08, report §S3] Data cannot stand down at run time, so the control pack's rows are made safe
+    beside the full mod by construction; refuse a control build that breaks either property:
+    (1) every control entity row has, in each of air_dive_rules.CONTROL_ENTITY_COLUMNS, the value the full pack's row
+        for that key has (so with both mods the control columns are the same whichever row the game keeps), and the
+        full pack has a row for every control key;
+    (2) the control pack's locomotion rows are byte-identical to the full pack's (the same keys, the same values).
+    ``*_dbs``: the (path, bytes) lists db_entries returns for each pack."""
+    ctl = {p.split("\\")[1]: b for p, b in control_dbs}
+    full = {p.split("\\")[1]: b for p, b in full_dbs}
+    rows = lambda b, tag: {r["key"]: r for r in db_writer._decode_db_table_bytes(b, ENTITY_TABLE, tag)}  # noqa: E731 -- because it is one expression used twice
+    c_rows, f_rows = rows(ctl[ENTITY_TABLE], "control"), rows(full[ENTITY_TABLE], "full")
+    missing = sorted(set(c_rows) - set(f_rows))
+    if missing:
+        raise SystemExit(f"[air_dive_minimod] REFUSING: control entity rows the full pack lacks: {missing[:5]}")
+    bad = sorted((k, c) for k, r in c_rows.items() for c in air_dive_rules.CONTROL_ENTITY_COLUMNS
+                 if r[c] != f_rows[k][c])
+    if bad:
+        raise SystemExit(f"[air_dive_minimod] REFUSING: control columns differ from the full pack's: {bad[:5]} "
+                         f"({len(bad)} cells)")
+    if ctl[LOCOMOTION_TABLE] != full[LOCOMOTION_TABLE]:
+        raise SystemExit("[air_dive_minimod] REFUSING: the control pack's locomotion rows are not byte-identical to "
+                         "the full pack's")
+    return len(c_rows)
+
+
 def control_pack_entries(db_pack=None, with_land=False):
     """``(entries, info)`` of the control pack: take-off scripts + site table, the breath switch with the installed
     game's usage-flag table, entity rows changing only air_dive_rules.CONTROL_ENTITY_COLUMNS and the two locomotion
-    rows. No dive scripts, no animation tables, no land_units / mounts / culture / registry rows."""
+    rows. No dive scripts, no animation tables, no land_units / mounts / culture / registry rows. [§S3] Refused unless
+    its rows are safe beside the full mod's (check_beside_full, against the full pack's rows built from the same db)."""
     db_pack = GAME_DIR / "db.pack" if db_pack is None else Path(db_pack)
     dbs, n_ent, n_loco = db_entries(db_pack, only=air_dive_rules.CONTROL_ENTITY_COLUMNS, fragment=CONTROL_FRAGMENT)
+    check_beside_full(dbs, db_entries(db_pack)[0])
     usage, removed, breath = usage_entries(db_pack.parent)
     switch = breath_switch_entries(removed)
     takeoff = takeoff_entries()

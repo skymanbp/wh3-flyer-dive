@@ -116,6 +116,20 @@ class BesideTheFullMod(unittest.TestCase):
                 self.assertFalse(p.endswith("\\" + mini.FRAGMENT), p)
         self.assertNotIn("script/campaign/flyer_dive/data/dive_site.lua", self.control)
 
+    def test_rows_are_safe_beside_the_full_mod(self):
+        """[report §S3] control columns equal in both packs, locomotion rows byte-identical; the build refuses
+        otherwise (reverse: a full pack that leaves deceleration as CA's, and a changed locomotion byte)."""
+        ctl = [(p, b) for p, b in self.control.items()
+               if p.endswith("\\" + mini.CONTROL_FRAGMENT) and p.split("\\")[1] in (mini.ENTITY_TABLE,
+                                                                                    mini.LOCOMOTION_TABLE)]
+        full = mini.db_entries(DB_PACK)[0]
+        self.assertEqual(mini.check_beside_full(ctl, full), 137)
+        with self.assertRaises(SystemExit):
+            mini.check_beside_full(ctl, mini.db_entries(DB_PACK, keep=("deceleration",))[0])
+        loco = [(p, (b[:-1] + bytes([b[-1] ^ 1])) if mini.LOCOMOTION_TABLE in p else b) for p, b in full]
+        with self.assertRaises(SystemExit):
+            mini.check_beside_full(ctl, loco)
+
     def test_the_build_refuses_a_name_that_would_win(self):
         src = (TOOLS_DIR / "pipelines" / "build_air_dive_minimod.py").read_text("utf-8")
         self.assertIn("must sort after {_full} (the full mod wins, D57)", src)

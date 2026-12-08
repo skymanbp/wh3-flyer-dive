@@ -1567,3 +1567,16 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   English title read back untouched. Not run from this repo.
 - Live titles read 2026-12-01, per language: the SFO submod's Simplified Chinese page shows the English title (its
   description there is Chinese); the other three matched `title.txt` before this change.
+
+### D75 · If the dive now duplicates vanilla, everything except the charge becomes its own mod, "flying unit control improvements" (2026-12-08)
+
+> Owner, 2026-12-08 afternoon, relayed by the coordinator: 「飞行俯冲如果和原版重复了，就把除了冲锋之外其他所有功能（落地、起飞、听指令不被拉回等等）单独做一个“飞行单位操作改进”mod。」
+> The same message makes this repository's work a priority over the RETO main mod.
+
+- Conditional: it applies once "the dive duplicates vanilla 9.0.6" is decided. That verdict is made by the in-game
+  measurements and the pass/fail criterion written down beforehand in `docs/research/2026-12-08-patch-906.md` §G,
+  not by impression.
+- What stays with the charge, what goes to the control mod, and what is shared plumbing are sorted in the same
+  report, §G. How it is built and published (same repo with a second pack or a new repo; reuse of Workshop item
+  3840651516 or a new item; titles; the SFO submod 3843730179; what subscribers are told) are open owner decisions
+  (§H). Nothing is decided by the session.

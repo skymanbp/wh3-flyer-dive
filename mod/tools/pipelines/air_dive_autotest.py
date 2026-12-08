@@ -533,6 +533,42 @@ def parse_flyer(text):
     return out, fails
 
 
+NEIGHBOUR_M = 25.0         # [PATCH-906 §S] another lane's target centre this close to a flyer = the lanes touched
+NEIGHBOUR_WINDOW_S = 8.0   # looked for from touchdown on, the depth read-out's window
+
+
+def parse_tt(status_lines):
+    """{lane: [(t_s, x, z)]} of each target's position from the driver's TT lines (every 0.5 s)."""
+    out = {}
+    for ln in status_lines:
+        p = ln.split()
+        if len(p) >= 6 and p[1] == "TT" and p[3].isdigit():
+            try:
+                out.setdefault(int(p[3]), []).append((int(p[2]) / 1000.0, float(p[4]), float(p[5])))
+            except ValueError:
+                continue
+    for rows in out.values():
+        rows.sort()
+    return out
+
+
+def nearest_other_target(flyer_rows, tt_rows, lane, t0, t1):
+    """(lane, metres) of the other lane whose target came closest to this lane's flyer centre between t0 and t1
+    (each FH sample against that lane's TT sample nearest in time), or None without samples."""
+    best = None
+    for t, _hp, _men, x, z, _fl, _r in flyer_rows:
+        if not t0 <= t <= t1:
+            continue
+        for j, rows in tt_rows.items():
+            if j == lane or not rows:
+                continue
+            _tq, qx, qz = min(rows, key=lambda q: abs(q[0] - t))
+            d = ((qx - x) ** 2 + (qz - z) ** 2) ** 0.5
+            if best is None or d < best[1]:
+                best = (j, d)
+    return best
+
+
 def flyer_numbers(rows, t0):
     """The flyer's own hit-point loss after a touchdown at t0 (what the bodies hit, a braced line's reflection
     among them, did to it), or (None, why)."""
@@ -598,6 +634,7 @@ def judge(status_lines, probe_text, hp_text, lanes_expected=len(FLYERS),
         reasons.append("driver hp call failed: " + ln)
     # [PATCH-906 2026-12-08, report §R] the flyer's own record is required too (a driver Lua older than §R has none)
     fl_rows, fl_fails = parse_flyer(hp_text)
+    tt_rows = parse_tt(status_lines)
     if not fl_rows:
         reasons.append("the driver wrote no flyer hit-point record (FH lines; driver Lua older than PATCH-906 §R?)")
     for ln in fl_fails[:3]:
@@ -707,6 +744,16 @@ def judge(status_lines, probe_text, hp_text, lanes_expected=len(FLYERS),
                     lane["status"], lane["why"] = "FAIL", fwhy
                 else:
                     lane.update(fnums)
+                # [PATCH-906 §S] many lanes in one battle: a neighbour's target this close to the flyer after its
+                # touchdown means the lanes touched; the lane is set aside (its numbers kept, its status FAIL), the
+                # other lanes are not affected
+                near = nearest_other_target(fl_rows.get(i, []), tt_rows, i, r["t"], r["t"] + NEIGHBOUR_WINDOW_S)
+                if near is not None:
+                    lane["nearest_other_target_m"] = round(near[1], 1)
+                    if near[1] < NEIGHBOUR_M:
+                        lane["status"] = "FAIL"
+                        lane["why"] = (f"interference: lane {near[0]}'s target came within {near[1]:.1f} m of this "
+                                       f"flyer after its touchdown")
         if lane["status"] != "OK":
             reasons.append(f"lane {i} ({f_key}): {lane['why']}")
         lanes_out.append(lane)
@@ -928,6 +975,72 @@ def effective_scenario(scenario, cmd):
     return scenario
 
 
+def cmd_values(cmd):
+    """{key: value} of the extra control lines (later keys win, as in the driver Lua)."""
+    out = {}
+    for kv in (cmd or "").split(","):
+        k, _, v = kv.strip().partition("=")
+        if k.strip():
+            out[k.strip()] = v.strip()
+    return out
+
+
+def phase2_lanes(cmd):
+    """[PATCH-906 2026-12-08, report §S] The lanes of a charge battle's later cycle phase (phase2_<i>=1)."""
+    return {int(k[len("phase2_"):]) for k, v in cmd_values(cmd).items()
+            if k.startswith("phase2_") and k[len("phase2_"):].isdigit() and v == "1"}
+
+
+def check_phase2(args, n_lanes):
+    """Refuse (before the game is touched) a phase-2 setup the driver cannot honour: only in a charge battle, on lanes
+    that exist, with engage_ms and fight_ms given, and starting no earlier than the charge part's own end (every
+    charge's measuring window is inside the charge part)."""
+    lanes = phase2_lanes(args.cmd)
+    if not lanes:
+        return lanes
+    if effective_scenario(args.scenario, args.cmd) != "charge":
+        raise SystemExit("[air_dive_autotest] REFUSING: phase2_<i> is for a charge battle only")
+    if not lanes <= set(range(1, n_lanes + 1)):
+        raise SystemExit(f"[air_dive_autotest] REFUSING: phase2 lanes {sorted(lanes)} outside 1..{n_lanes}")
+    vals = cmd_values(args.cmd)
+    for key in ("engage_ms", "fight_ms"):
+        if key not in vals:
+            raise SystemExit(f"[air_dive_autotest] REFUSING: phase2 needs {key}= in --cmd")
+    charge_end = 3000 + (n_lanes - 1) * int(args.stagger * 1000) + int(args.tail * 1000)
+    if int(float(vals["engage_ms"])) < charge_end:
+        raise SystemExit(f"[air_dive_autotest] REFUSING: phase2 engage_ms {vals['engage_ms']} is before the charge "
+                         f"part ends ({charge_end} ms)")
+    return lanes
+
+
+ARMY_UNITS_MAX = 20     # [PATCH-906 §S] the game's army size, general included; more per army was never tried
+
+
+def check_army(n_lanes, ally=None):
+    """Refuse (before the game is touched) more units in one army than the game's army size: the flyer side holds the
+    general, one flyer per lane and, with ``ally``, one ally per lane; the target side the general and one target per
+    lane. A battle that needs more lanes is split into as few battles as the size allows (the job list's business)."""
+    flyer_side = 1 + n_lanes * (2 if ally else 1)
+    if flyer_side > ARMY_UNITS_MAX:
+        raise SystemExit(f"[air_dive_autotest] REFUSING: {flyer_side} units in the flyer army "
+                         f"(the game's army size is {ARMY_UNITS_MAX}, general included)")
+    return flyer_side
+
+
+def judge_battle(status_lines, probe_text, hp_text, n_lanes, takeoff_text, phase2, mod_rules, entity_text=None):
+    """[PATCH-906 §S] A charge battle, with its cycle phase when it has one: the charge judge over every lane, the
+    cycle judge over the phase-2 lanes (result["phase2"]). Lanes stay separate: a failing lane in either part makes
+    the battle's verdict FAIL but keeps every other lane's numbers and status."""
+    res = judge(status_lines, probe_text, hp_text, n_lanes, entity_text=entity_text)
+    if phase2:
+        cyc = judge_cycle(status_lines, hp_text, n_lanes, takeoff_text, only=phase2, mod_rules=mod_rules)
+        res["phase2"] = cyc
+        if cyc["verdict"] != "PASS":
+            res["verdict"] = "FAIL"
+            res["reasons"] = res["reasons"] + ["phase2: " + r for r in cyc["reasons"]]
+    return res
+
+
 def shipped_windows(site=None):
     """The take-off windows of the shipped site table (``windows = { a, b, c, d, e }``), read from the file; a
     missing file or not exactly one table is an error (a judge never falls back to a copied number)."""
@@ -979,15 +1092,18 @@ def takeoff_counts(text):
     return block[0], counts
 
 
-def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=None):
+def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=None, only=None, mod_rules=True):
     """[PATCH-906 §O2] PASS only if (1) the driver record is complete -- harness_loaded, phase Deployed, DONE, no
     FAIL / ERROR line, every cycle order ok=true, at least one away order and F samples for every lane; (2) the
     take-off record of this run has a BATTLE line that is on with the shipped windows; (3) its last NOW / END line
     has melee hits > 0, unknown size 0, unmatched 0, hold > 0 and free > 0 (STATUS "D3 take-off"). Per away order
     the lane fields (in melee at the order, seconds to leave melee / to the unit's flying flag, rout) and the
-    D23 / D39 / D44 / D46 / D67 counters are reported, not judged."""
+    D23 / D39 / D44 / D46 / D67 counters are reported, not judged.
+    [PATCH-906 §S] ``only``: the lane numbers of a cycle PHASE of a charge battle (phase2_<i>=1; default every lane).
+    ``mod_rules`` False (declared with --vanilla, the vanilla mirror battle): no take-off record is expected, so (2)
+    and (3) are not judged and the counters are None; everything else is."""
     reasons, lanes_out = [], []
-    windows = tuple(windows) if windows is not None else shipped_windows()
+    windows = (tuple(windows) if windows is not None else shipped_windows()) if mod_rules else ()
     for word in ("harness_loaded", "phase Deployed", "DONE"):
         if not has(status_lines, word):
             reasons.append(f"driver never wrote '{word}'")
@@ -1006,7 +1122,7 @@ def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=Non
     # reports None: the PATCH-906 slot-2 records predate them and stay re-judgeable)
     fl_rows, _fl_fails = parse_flyer(hp_text)
     lanes = lane_uids(status_lines)
-    for i in range(1, lanes_expected + 1):
+    for i in (sorted(only) if only else range(1, lanes_expected + 1)):
         lane = {"lane": i, "flyer": lanes.get(i, (None, None, None))[1]}
         why, samples, mine = [], rows.get(i, []), orders.get(i, [])
         bad = [f"{kind} {n}" for _t, kind, n, ok in mine if not ok]
@@ -1047,9 +1163,11 @@ def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=Non
             lane["why"] = "; ".join(why)
             reasons.append(f"lane {i} ({lane['flyer']}): {lane['why']}")
         lanes_out.append(lane)
-    battle, counts = takeoff_counts(takeoff_text)
+    battle, counts = takeoff_counts(takeoff_text) if mod_rules else (None, None)
     want = "windows by size small/medium/large/very large/unknown " + "/".join(str(w) for w in windows) + " ticks"
-    if battle is None:
+    if not mod_rules:
+        pass                        # [PATCH-906 §S] vanilla mirror: declared, no take-off record to judge
+    elif battle is None:
         reasons.append("take-off record: no BATTLE line in this run's part (flyer_takeoff.txt)")
     else:
         if " on (" not in battle:
@@ -1460,8 +1578,15 @@ def run(args):
     elif args.scenario in PUSH_SCENARIOS:
         result = judge_push(status_lines, hp_text, len(flyers), args.scenario)
     else:
-        result = judge(status_lines, probe_text, hp_text, len(flyers),
-                       entity_text=entity_text)
+        # [PATCH-906 §S] a charge battle, with its cycle phase when phase2_<i> lanes are given
+        phase2 = phase2_lanes(args.cmd)
+        takeoff_text = ""
+        if phase2 and TAKEOFF_LOG.is_file():
+            with open(TAKEOFF_LOG, "rb") as f:
+                f.seek(takeoff_offset)
+                takeoff_text = f.read().decode("utf-8", errors="replace")
+        result = judge_battle(status_lines, probe_text, hp_text, len(flyers), takeoff_text, phase2,
+                              not args.vanilla, entity_text=entity_text)
     result["reasons"] = reasons + result["reasons"]
     if reasons:
         result["verdict"] = "FAIL"
@@ -1547,6 +1672,9 @@ def main(argv=None):
     ap.add_argument("--cam-lane", type=int, default=0, help="keep the camera on this lane's target (0: off)")
     ap.add_argument("--shots", type=float, default=0.0,
                     help="save a screenshot every this many seconds of the battle (0: none)")
+    ap.add_argument("--vanilla", action="store_true",
+                    help="[PATCH-906] the vanilla mirror battle: no mod rule runs, so a cycle phase judges no "
+                         "take-off record (declared, never inferred)")
     ap.add_argument("--judge-only", metavar="DIR",
                     help="re-judge a saved run (status.txt + probe_slice.txt)")
     args = ap.parse_args(argv)
@@ -1582,9 +1710,13 @@ def main(argv=None):
             result = judge_engage(status, hp, len(lane_flyers(args)), entity_text=ent_t)
             result["scenario"] = "engage"
         else:
-            result = judge(status, (d / "probe_slice.txt").read_text("utf-8"), hp,
-                           len(lane_flyers(args)), entity_text=ent_t)
+            tk = d / "flyer_takeoff.txt"
+            result = judge_battle(status, (d / "probe_slice.txt").read_text("utf-8"), hp, len(lane_flyers(args)),
+                                  tk.read_text("utf-8") if tk.is_file() else "", phase2_lanes(args.cmd),
+                                  not args.vanilla, entity_text=ent_t)
     else:
+        check_army(len(lane_flyers(args)), args.ally)   # [PATCH-906 §S] refused before the game is touched
+        check_phase2(args, len(lane_flyers(args)))
         if not args.out_dir:
             args.out_dir = str(RUNS_DIR / time.strftime("%Y%m%d_%H%M%S"))
         result = run(args)

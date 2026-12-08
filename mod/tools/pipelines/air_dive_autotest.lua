@@ -109,6 +109,10 @@ end
 -- retreat_<i>=<ms>: from that battle time lane i's target withdraws 80 m
 -- straight away from its flyer, at a run (the enemy stops attacking).
 cfg.melee_off, cfg.retreat = {}, {}
+-- [PATCH-906 2026-12-08, report §S] phase2_<i>=1: in a CHARGE battle, lane i also runs the cycle scenario as a later
+-- phase (from engage_ms, for fight_ms, cycle_away_ms / away_m as for scenario=cycle), after its charge has been
+-- measured; DONE then comes at the phase's end. One launch carries both (the owner: fewest launches).
+cfg.phase2 = {}
 -- [INGAME-1118 series 2, run 2] free_targets_ms=<ms> (-1 = off): that long after the layout every
 -- lane's target is released from script control (script_unit:release_control is uc:release_control,
 -- CA's lib_battle_script_unit.lua:1067). A unit under script control that was only teleported and halted
@@ -180,6 +184,8 @@ for line in probe:lines() do
     if mi then cfg.melee_off[tonumber(mi)] = tonumber(val) end
     local ri = k and k:match("^retreat_(%d+)$")
     if ri then cfg.retreat[tonumber(ri)] = tonumber(val) end
+    local pi = k and k:match("^phase2_(%d+)$")
+    if pi and tonumber(val) == 1 then cfg.phase2[tonumber(pi)] = true end
     local ti = k and k:match("^target_turn_(%d+)$")
     if ti then cfg.target_turn[tonumber(ti)] = tonumber(val) end
     local sk, sval = line:match("^%s*(scenario)%s*=%s*([%w_]+)%s*$")
@@ -521,11 +527,18 @@ local function run_push(lanes, ux, uz)
 end
 
 -- [AIR-DIVE-TAKEOFF-W1] CYCLE scenario (see the cfg header)
-local function run_cycle(lanes, ux, uz)
+-- [PATCH-906 2026-12-08, report §S] ``only`` (a set of lane numbers, or nil = every lane): the cycle as a later PHASE of
+-- a charge battle on those lanes only (phase2_<i>=1), so one launch carries both; lane numbers stay the battle's own.
+local function run_cycle(lanes, ux, uz, only)
     local t_end = cfg.engage_ms + cfg.fight_ms
+    local function each(fn)
+        for i, lane in ipairs(lanes) do
+            if not only or only[i] then fn(i, lane) end
+        end
+    end
     bm:repeat_callback(function()
         local now = bm:time_elapsed_ms()
-        for i, lane in ipairs(lanes) do
+        each(function(i, lane)
             local ok, line = pcall(function()
                 local u, t = lane.flyer.unit, lane.target.unit
                 -- [D67] + the flyer's rout state (is_routing / is_shattered, the calls CA's lib_battle_manager uses):
@@ -536,22 +549,22 @@ local function run_cycle(lanes, ux, uz)
                     tostring(u:is_routing()), tostring(u:is_shattered()))
             end)
             hp_line(ok and line or fmt("FFAIL %d %d %s", now, i, tostring(line)))
-        end
+        end)
     end, 100, "flyer_dive_autotest_cycle")
     -- [regroup-1119] every 5 s the behaviour state again: the held models' own re-engage is the engine's, not an order
     bm:repeat_callback(function() behaviour_lines("tick", lanes) end, 5000, "flyer_dive_autotest_behaviours")
     local function attack(n)
         behaviour_lines("attack#" .. n, lanes)          -- [regroup-1119] the state at the moment of the (re-)attack
-        for i, lane in ipairs(lanes) do
+        each(function(i, lane)
             local ok, err = pcall(function()
                 lane.flyer.uc:attack_unit(lane.target.unit, true, true)
                 if n == 1 or cfg.target_chase == 1 then lane.target.uc:attack_unit(lane.flyer.unit, true, true) end
             end)
             status(fmt("cycle attack %d #%d ok=%s %s", i, n, tostring(ok), ok and "" or tostring(err)))
-        end
+        end)
     end
     local function away(n, again)
-        for i, lane in ipairs(lanes) do
+        each(function(i, lane)
             local ok, err = pcall(function()
                 if not again or not lane.away_to then
                     local p = lane.flyer.unit:position()
@@ -561,7 +574,7 @@ local function run_cycle(lanes, ux, uz)
                 if cfg.target_chase == 1 then lane.target.uc:attack_unit(lane.flyer.unit, true, true) end   -- [D67] it follows
             end)
             status(fmt("cycle away %d #%d ok=%s %s", i, n, tostring(ok), ok and "" or tostring(err)))
-        end
+        end)
     end
     local t, n = cfg.engage_ms, 1
     bm:callback(function() attack(1) end, t)
@@ -587,6 +600,10 @@ local function run_cycle(lanes, ux, uz)
         bm:remove_callback("flyer_dive_autotest_cycle")
         bm:remove_callback("flyer_dive_autotest_behaviours")
         bm:remove_callback("flyer_dive_autotest_hp")
+        if only then        -- [PATCH-906 §S] a phase of a charge battle: the charge part's samplers end here too
+            pcall(function() bm:remove_callback("flyer_dive_autotest_track") end)
+            pcall(function() bm:remove_callback("flyer_dive_autotest_ttrack") end)
+        end
         hp_line(nil)
         status("DONE")
     end, t_end)
@@ -921,6 +938,14 @@ local function run()
         end, at)
     end
     local done_at = cfg.settle_ms + (n - 1) * cfg.stagger_ms + cfg.tail_ms + (short and cfg.short_ms or 0)
+    if next(cfg.phase2) then
+        -- [PATCH-906 §S] the cycle phase on its lanes; it writes DONE at its end (engage_ms + fight_ms), which the
+        -- Python side refuses unless it is past the charge part's own end
+        status(fmt("phase2 cycle from %d to %d (charge part ends %d)", cfg.engage_ms, cfg.engage_ms + cfg.fight_ms,
+            done_at))
+        run_cycle(lanes, ux, uz, cfg.phase2)
+        return
+    end
     bm:callback(function()
         bm:remove_callback("flyer_dive_autotest_track")
         bm:remove_callback("flyer_dive_autotest_ttrack")

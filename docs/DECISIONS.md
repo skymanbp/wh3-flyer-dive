@@ -1637,3 +1637,21 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
   wishes”」, and for a less awkward English he picked "Obligatory greeting" in a choice question. Live now on both
   flyer items: "[b]Obligatory greeting:[/b] " (English) and 「[b]日常祝福：[/b]」 (Chinese), the sentence unchanged.
   Byte-exact live texts: `D:/Projects/.worktrees/wh3-reto/chain24/opening_line/relabel_work/<item>_<lang>_after.txt`.
+
+### D78 · One launch per pack configuration in every test list (2026-12-08)
+
+> Owner, relayed by the coordinator (verbatim): 「就不能把所有要测的放到一局里面，然后一起测完吗？？？非要一次一次的测那么多次
+> 干啥？」
+
+- Every in-game test list of this repo has one launch per pack configuration. Repeats are more lanes in the same battle,
+  not more launches; a later phase (e.g. the cycle) runs in the same battle after the first part is measured
+  (`phase2_<i>`).
+- Two configurations share a launch only when it is shown that one cannot change the other's measured numbers (for
+  packs: the files they share are byte-identical); otherwise they stay apart and the list says why.
+- A battle is split only where a game limit forces it: 20 units per army, general included (`check_army` refuses
+  more), map room inside the standard frame, battle length. The driver starts one battle per launch.
+- Lanes stay separate in the judge: a failing lane voids no other and keeps its numbers; a lane reached by another
+  lane's target (within 25 m of its flyer in the 8 s after touchdown) is reported as interference.
+- The job-list test (`test_air_dive_autotest.py`, `test_slot_list_is_one_launch_per_pack_configuration`) holds the
+  current slot list (`jobs_906e.txt`) to this shape; a new list is pointed at by that test. Report
+  2026-12-08-patch-906 §S.

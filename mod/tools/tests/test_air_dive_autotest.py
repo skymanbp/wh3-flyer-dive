@@ -51,7 +51,8 @@ def _hp(lanes, loss_at_touchdown=0.05, flyer_loss=0.02, flyer=True):
             out.append(f"H {t_ms} {i} {hp:.5f} {120 if hp == 1.0 else 114}")
             if flyer:
                 fhp = 1.0 if t_ms < 4000 else 1.0 - flyer_loss
-                out.append(f"FH {t_ms} {i} {fhp:.5f} 1 0.00 {-60.0 + k:.2f} {'true' if k < 25 else 'false'} false")
+                out.append(f"FH {t_ms} {i} {fhp:.5f} 1 {300.0 * i:.2f} {-60.0 + k:.2f} "     # lanes 300 m apart
+                           f"{'true' if k < 25 else 'false'} false")
     return "\n".join(out) + "\n"
 
 
@@ -530,6 +531,120 @@ class CycleJudge(unittest.TestCase):
         self.assertIn('scenario = effective_scenario(args.scenario, args.cmd)\n    if scenario == "cycle":', src)
         self.assertIn('if effective_scenario(args.scenario, args.cmd) == "cycle":', src)
         self.assertIn("takeoff_offset = TAKEOFF_LOG.stat().st_size", src)
+
+
+class OneLaunch(unittest.TestCase):
+    """[PATCH-906 2026-12-08, report §S] fewest launches (the owner): one charge battle carries many lanes and a later
+    cycle phase on some of them (phase2_<i>=1); lanes stay separate in the judge (a failing lane voids no other), and a
+    lane whose neighbour's target came within NEIGHBOUR_M of its flyer is set aside as interference."""
+
+    class A:      # the CLI fields check_phase2 reads
+        def __init__(self, cmd, scenario="charge", stagger=0.0, tail=40.0):
+            self.cmd, self.scenario, self.stagger, self.tail = cmd, scenario, stagger, tail
+
+    def test_phase2_setup_is_checked_before_launch(self):
+        ok = "phase2_2=1,phase2_3=1,engage_ms=45000,fight_ms=90000,cycle_away_ms=8000,away_m=40"
+        self.assertEqual(adt.check_phase2(self.A(ok), 3), {2, 3})
+        self.assertEqual(adt.check_phase2(self.A("retreat_3=30000"), 3), set())
+        for bad in (self.A(ok, scenario="engage"),                                  # charge battles only
+                    self.A(ok.replace("phase2_3", "phase2_9")),                     # a lane that does not exist
+                    self.A(ok.replace("fight_ms=90000,", "")),                      # needs fight_ms
+                    self.A(ok.replace("engage_ms=45000", "engage_ms=30000"))):      # before the charge part ends
+            with self.subTest(cmd=bad.cmd, scenario=bad.scenario):
+                with self.assertRaises(SystemExit):
+                    adt.check_phase2(bad, 3)
+
+    @staticmethod
+    def _phase2_lines(lane, ok=True):
+        st = [f"{t} cycle {kind} {lane} #{n} ok={'true' if ok else 'false'} "
+              for t, kind, n in ((45000, "attack", 1), (53000, "away", 1), (59000, "attack", 2))]
+        hp = [f"F {t} {lane} 1.00000 1 0.90000 110 false {'true' if t < 54000 else 'false'} false false"
+              for t in range(45000, 60000, 100)]
+        return st, hp
+
+    def test_charge_lanes_and_a_cycle_phase_judged_together(self):
+        st2, hp2 = self._phase2_lines(2)
+        st = _status(LANES)[:-1] + st2 + ["90 DONE"]
+        res = adt.judge_battle(st, _probe(LANES), _hp(LANES) + "\n".join(hp2) + "\n", N, TAKEOFF_OK, {2}, True)
+        self.assertEqual(res["verdict"], "PASS", res["reasons"])
+        self.assertEqual([ln["lane"] for ln in res["phase2"]["lanes"]], [2])
+        self.assertEqual([ln["status"] for ln in res["lanes"]], ["OK"] * 3)
+
+    def test_a_failing_phase_lane_voids_no_charge_lane(self):
+        st2, hp2 = self._phase2_lines(2, ok=False)
+        st = _status(LANES)[:-1] + st2 + ["90 DONE"]
+        res = adt.judge_battle(st, _probe(LANES), _hp(LANES) + "\n".join(hp2) + "\n", N, TAKEOFF_OK, {2}, True)
+        self.assertEqual(res["verdict"], "FAIL")
+        self.assertTrue(any(r.startswith("phase2: lane 2") for r in res["reasons"]), res["reasons"])
+        self.assertEqual([ln["status"] for ln in res["lanes"]], ["OK"] * 3)
+        self.assertTrue(all("target_hp_loss_1_5s" in ln for ln in res["lanes"]))
+
+    def test_vanilla_mirror_judges_no_takeoff_record(self):
+        st2, hp2 = self._phase2_lines(2)
+        st = _status(LANES)[:-1] + st2 + ["90 DONE"]
+        hp = _hp(LANES) + "\n".join(hp2) + "\n"
+        self.assertEqual(adt.judge_battle(st, _probe(LANES), hp, N, "", {2}, False)["verdict"], "PASS")
+        self.assertEqual(adt.judge_battle(st, _probe(LANES), hp, N, "", {2}, True)["verdict"], "FAIL")
+
+    def test_neighbour_interference_sets_one_lane_aside(self):
+        # every target in its lane (300 m apart), except lane 2's, which stands where lane 1's flyer is after its
+        # touchdown (3.5 s: x 300, z about -35)
+        tt = [f"{t} TT {t} {i} {(300.0 if i == 2 else 300.0 * i):.2f} {(-35.0 if i == 2 else 0.0):.2f} 577.31 false"
+              for t in range(1000, 13000, 500) for i in (1, 2, 3)]
+        res = adt.judge(_status(LANES) + tt, _probe(LANES), _hp(LANES), N)
+        st = {ln["lane"]: ln for ln in res["lanes"]}
+        self.assertEqual(st[1]["status"], "FAIL")
+        self.assertIn("interference: lane 2's target came within", st[1]["why"])
+        self.assertTrue(all(st[i]["status"] == "OK" for i in (2, 3)), [st[i].get("why") for i in (2, 3)])
+        self.assertIn("target_hp_loss_1_5s", st[1])                        # its numbers are kept
+
+    def test_driver_lua_runs_the_phase_on_its_lanes_only(self):
+        text = (TOOLS / "pipelines" / "air_dive_autotest.lua").read_text("utf-8")
+        self.assertIn("local function run_cycle(lanes, ux, uz, only)", text)
+        self.assertIn("if not only or only[i] then fn(i, lane) end", text)
+        self.assertIn('local pi = k and k:match("^phase2_(%d+)$")', text)
+        at = text.index("if next(cfg.phase2) then")
+        self.assertIn("run_cycle(lanes, ux, uz, cfg.phase2)\n        return", text[at:at + 600])
+        # the charge part writes no DONE of its own when a phase follows (the phase's end writes it)
+        self.assertLess(at, text.index('status("DONE")', at))
+
+    def test_army_size_is_checked_before_launch(self):
+        self.assertEqual(adt.check_army(19), 20)
+        for n, ally in ((20, None), (10, "wh_main_emp_inf_swordsmen")):
+            with self.subTest(n=n, ally=ally):
+                with self.assertRaises(SystemExit):
+                    adt.check_army(n, ally)
+
+    def test_slot_list_is_one_launch_per_pack_configuration(self):
+        """The standing shape (D78): no two jobs of a list share a pack configuration, and every job is one the driver
+        accepts before the game is touched (lane count, targets per lane, army size, phase-2 setup)."""
+        import argparse
+        import flyer_run
+        ap = argparse.ArgumentParser()
+        for opt in ("--test-pack", "--flyers", "--targets", "--lane-offsets", "--cmd", "--scenario"):
+            ap.add_argument(opt)
+        ap.add_argument("--pack-after", action="append", default=[])
+        ap.add_argument("--memreader", action="store_true")
+        ap.add_argument("--vanilla", action="store_true")
+        jobs = TOOLS / "probes" / "patch906" / "jobs_906e.txt"
+        configs, labels = [], []
+        for raw in jobs.read_text("utf-8").splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            label, deploys, _pin, words = flyer_run.parse_job(line)
+            a = ap.parse_args(words)
+            flyers, targets = a.flyers.split(","), a.targets.split(",")
+            with self.subTest(job=label):
+                self.assertEqual(len(targets), len(flyers))
+                self.assertEqual(len(a.lane_offsets.split(",")), len(flyers))
+                adt.check_army(len(flyers))
+                adt.check_phase2(self.A(a.cmd, scenario=a.scenario or "charge"), len(flyers))
+                self.assertEqual(a.vanilla, "probe_only" in a.test_pack)     # the vanilla mirror says so
+            configs.append(frozenset(d.split("=", 1)[1] for d in deploys))
+            labels.append(label)
+        self.assertEqual(len(configs), len(set(configs)), labels)
+        self.assertEqual(len(configs), 3, labels)          # full, vanilla, both: three launches
 
 
 if __name__ == "__main__":

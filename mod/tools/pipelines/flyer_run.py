@@ -65,7 +65,8 @@ APPENDED_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt", "lua
 # [PATCH-906 2026-12-08] + smallflyer_pos3.txt (tools/probes/pos3_probe.lua, read by tools/probes/ref_report.py) and
 # flyer_flags906.txt (the lane's order-flag probe), so the driver, not a hand, removes and collects them
 PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt", "flyer_recharge_probe.txt",
-                 "smallflyer_pos3.txt", "flyer_flags906.txt", "flyer_brace906.txt")   # [PATCH-906] + braced probe
+                 "smallflyer_pos3.txt", "flyer_flags906.txt", "flyer_brace906.txt",   # [PATCH-906] + braced probe
+                 "flyer_orders906.txt")   # [PATCH-906 report S9] + the flyers' order-queue probe
 # the one report per record type
 REPORTS = {"reflect_probe.txt": "reflect_probe_report.py", "flyer_size_probe.txt": "flyer_size_probe_report.py",
            "pin_probe.txt": "pin_probe_report.py", "flyer_dive_probe.txt": "air_dive_probe_report.py"}

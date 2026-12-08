@@ -1597,7 +1597,7 @@ def impact_assembly(fragment_lists, db_pack, catalog=None, stage=None,
 # / 近战中起飞：每个飞行兵模按自己的体型，最近 N 秒内近战挨打就不能起飞（D3）。
 TAKEOFF_OWNER = "flyer_takeoff"
 TAKEOFF_FEATURE = "takeoff"                       # the agreement feature name
-TAKEOFF_BUILD = "6ae2a00b"                       # the build it was measured on
+TAKEOFF_BUILD = "6b12164d"                       # the build it was measured on; [PATCH-906 2026-12-08] 9.0.6.0 (was 6ae2a00b, 9.0.5.0)
 TAKEOFF_SITE_LUA_PATH = "script/campaign/flyer_dive/data/takeoff_site.lua"
 # [D3] battle ticks (10 a second: the tick counter ran 15..745 over a 73 s battle) a flying
 # model of each body size stays down after a melee hit; smaller waits longer ("越小等越久").

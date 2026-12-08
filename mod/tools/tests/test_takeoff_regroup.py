@@ -45,10 +45,11 @@ class Decoding(unittest.TestCase):
 
     def test_sites_and_resume_points(self):
         found = pin_cave_asm.check_exe(_exe())
-        self.assertEqual((found["pin_regroup1"], found["pin_regroup2"]), (0x142F7F706, 0x142F8FFC4))
+        # [PATCH-906 2026-12-08] 9.0.6.0 addresses (9.0.5.0: 0x142F7F706 / 0x142F8FFC4, resumes 0x142F7F71C / 0x142F8FFDA)
+        self.assertEqual((found["pin_regroup1"], found["pin_regroup2"]), (0x1431620D6, 0x143172708))
         # the skip resumes at the return addresses the call tracer logged for the charge command (D23-RUNS-1120)
-        self.assertEqual(found["pin_regroup1"] + pin_cave_asm.RESUME_AT["pin_regroup1"], 0x142F7F71C)
-        self.assertEqual(found["pin_regroup2"] + pin_cave_asm.RESUME_AT["pin_regroup2"], 0x142F8FFDA)
+        self.assertEqual(found["pin_regroup1"] + pin_cave_asm.RESUME_AT["pin_regroup1"], 0x1431620EC)
+        self.assertEqual(found["pin_regroup2"] + pin_cave_asm.RESUME_AT["pin_regroup2"], 0x14317271E)
 
     def _broken(self, name, value, want):
         real = getattr(pin_cave_asm, name)
@@ -68,12 +69,13 @@ class Decoding(unittest.TestCase):
         self._broken("PARAM_COPY", 0x14303FAB4, "is not the parameter copy")
 
     def test_negative_wrong_mov_rbx(self):
-        self._broken("REGROUP_HANDLERS", {"pin_regroup1": (0x142F7F600, 0x142F7F606),
-                                          "pin_regroup2": (0x142F8FF54, 0x142F8FF61)}, "no mov rbx, rcx")
+        # [PATCH-906 2026-12-08] the 9.0.6.0 handlers, broken the same way as before (mov rbx at +6, start at +2)
+        self._broken("REGROUP_HANDLERS", {"pin_regroup1": (0x143161FD0, 0x143161FD6),
+                                          "pin_regroup2": (0x143172698, 0x1431726A5)}, "no mov rbx, rcx")
 
     def test_negative_wrong_handler_start(self):
-        self._broken("REGROUP_HANDLERS", {"pin_regroup1": (0x142F7F602, 0x142F7F60A),
-                                          "pin_regroup2": (0x142F8FF54, 0x142F8FF61)}, "does not start push rbx")
+        self._broken("REGROUP_HANDLERS", {"pin_regroup1": (0x143161FD2, 0x143161FDA),
+                                          "pin_regroup2": (0x143172698, 0x1431726A5)}, "does not start push rbx")
 
 
 class SiteTable(unittest.TestCase):
@@ -106,10 +108,11 @@ LUA_HARNESS = r"""
 local MOD, FORM = arg[1], arg[2]
 package.path = MOD .. "/?.lua;" .. package.path
 local mem, next_alloc = {}, 0x10000000
-local addresses = { pin_stamp = 0x14325a9c4, pin_hold = 0x143053cfb, pin_regroup1 = 0x142f7f706,
-                    pin_regroup2 = 0x142f8ffc4, pin_repick = 0x14302a74a, pin_chargewait = 0x142f8fff6,
-                    pin_resume = 0x14302f445,   -- [D67]
-                    pin_call_restart = 0x14304e030, pin_self_restarter = 0x1430462fe }   -- [D44]
+-- [PATCH-906 2026-12-08] the sites as found in Warhammer3.exe 9.0.6.0 (the table's distances are 9.0.6.0's)
+local addresses = { pin_stamp = 0x14325958c, pin_hold = 0x1430273f3, pin_regroup1 = 0x1431620d6,
+                    pin_regroup2 = 0x143172708, pin_repick = 0x142ffde0a, pin_chargewait = 0x14317273a,
+                    pin_resume = 0x143002b11,   -- [D67]
+                    pin_call_restart = 0x143021620, pin_self_restarter = 0x1430199ae }   -- [D44]
 local installed, given_seen = {}, nil
 local mr = {}
 function mr.game_alloc(n) local a = next_alloc; next_alloc = next_alloc + 0x100000; return a end
@@ -212,18 +215,18 @@ class LuaInstall(unittest.TestCase):
 
     def test_each_cave_gets_its_own_resume(self):
         out = self.run_lua("new")
-        self.assertIn(f"GIVEN pin_repick buf=yes resume={0x14302a752:X}", out)     # [D44, REPICK-EXIT-1121]
-        self.assertIn(f"GIVEN pin_chargewait buf=yes resume={0x142f90001:X}", out)     # [D46]
-        self.assertIn(f"GIVEN pin_resume buf=yes resume={0x14302f44b:X}", out)     # [D67] before the clear call
+        self.assertIn(f"GIVEN pin_repick buf=yes resume={0x142ffde12:X}", out)     # [D44, REPICK-EXIT-1121]; [PATCH-906] 9.0.6.0
+        self.assertIn(f"GIVEN pin_chargewait buf=yes resume={0x143172745:X}", out)     # [D46]; [PATCH-906] 9.0.6.0
+        self.assertIn(f"GIVEN pin_resume buf=yes resume={0x143002b17:X}", out)     # [D67] before the clear call; [PATCH-906] 9.0.6.0
         self.assertIn("GIVEN pin_stamp buf=yes resume=none", out)
-        self.assertIn(f"GIVEN pin_hold buf=yes resume={0x143053cfb + 8:X}", out)
-        self.assertIn(f"GIVEN pin_regroup1 buf=yes resume={0x142f7f71c:X}", out)
-        self.assertIn(f"GIVEN pin_regroup2 buf=yes resume={0x142f8ffda:X}", out)
+        self.assertIn(f"GIVEN pin_hold buf=yes resume={0x1430273f3 + 8:X}", out)   # [PATCH-906] 9.0.6.0
+        self.assertIn(f"GIVEN pin_regroup1 buf=yes resume={0x1431620ec:X}", out)
+        self.assertIn(f"GIVEN pin_regroup2 buf=yes resume={0x14317271e:X}", out)
 
     def test_the_older_form_gives_every_cave_the_hold_resume(self):
         out = self.run_lua("old")
         for name in ("pin_stamp", "pin_hold", "pin_regroup1", "pin_regroup2"):
-            self.assertIn(f"GIVEN {name} buf=yes resume={0x143053cfb + 8:X}", out)
+            self.assertIn(f"GIVEN {name} buf=yes resume={0x1430273f3 + 8:X}", out)   # [PATCH-906] 9.0.6.0
 
     def test_arm_clears_the_counters_and_sets_the_test_word_only_when_asked(self):
         out = self.run_lua("new")

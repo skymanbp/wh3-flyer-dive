@@ -49,7 +49,7 @@ return {
             name = 'pin_repick', feature = 'takeoff', kind = 'cave',
             pattern = '44 39 BE 88 2F 00 00 75 08 49 8B CD E8 ?? ?? ?? ?? 48 8B 9C 24 98 00 00 00 48 83 C4 40 41 5F',
             at = 17, expect = '48 8B 9C 24 98 00 00 00',
-            bytes = '49 B9 {buf:8} 49 BA {resume:8} 50 41 83 79 04 01 75 7E 48 8B 86 F8 32 00 00 48 85 C0 74 72 4C 39 E8 74 6D 49 8D 92 AC BB 01 00 48 39 94 24 80 00 00 00 74 5C 83 BE 84 01 00 00 00 74 53 83 BE 88 2F 00 00 00 74 4A 8B 8E 94 32 00 00 83 F9 40 77 3F 48 8B 96 98 32 00 00 48 85 D2 74 33 85 C9 74 2F 48 39 02 74 08 48 83 C2 08 FF C9 EB EF F0 41 FF 41 68 41 52 48 83 EC 20 48 8D 8E 78 02 00 00 4D 8D 9A DE 38 02 00 41 FF D3 48 83 C4 20 41 5A 58 48 8B 9C 24 98 00 00 00 41 FF E2',
+            bytes = '49 B9 {buf:8} 49 BA {resume:8} 50 41 83 79 04 01 75 7E 48 8B 86 F8 32 00 00 48 85 C0 74 72 4C 39 E8 74 6D 49 8D 92 9C BB 01 00 48 39 94 24 80 00 00 00 74 5C 83 BE 84 01 00 00 00 74 53 83 BE 88 2F 00 00 00 74 4A 8B 8E 94 32 00 00 83 F9 40 77 3F 48 8B 96 98 32 00 00 48 85 D2 74 33 85 C9 74 2F 48 39 02 74 08 48 83 C2 08 FF C9 EB EF F0 41 FF 41 68 41 52 48 83 EC 20 48 8D 8E 78 02 00 00 4D 8D 9A 0E 38 02 00 41 FF D3 48 83 C4 20 41 5A 58 48 8B 9C 24 98 00 00 00 41 FF E2',
         },
         {
             name = 'pin_chargewait', feature = 'takeoff', kind = 'cave',
@@ -61,7 +61,7 @@ return {
             name = 'pin_resume', feature = 'takeoff', kind = 'cave',
             pattern = 'F3 0F 7F 70 48 E9 ?? ?? ?? ?? 48 8B 4B 28 33 D2 E8 ?? ?? ?? ?? 4C 8B 43 28 41 83 B8 70 3B 00 00 07',
             at = 10, expect = '48 8B 4B 28 33 D2',
-            bytes = '49 B9 {buf:8} 49 BA {resume:8} 41 83 79 04 01 75 44 48 8B 4B 28 48 85 C9 74 3B 83 B9 84 01 00 00 00 74 32 83 B9 88 2F 00 00 00 74 29 F0 41 FF 41 70 41 52 48 83 EC 28 48 8D 89 78 02 00 00 4D 8D 9A E5 EB 01 00 41 FF D3 48 83 C4 28 41 5A 49 83 C2 05 41 FF E2 48 8B 4B 28 31 D2 41 FF E2',
+            bytes = '49 B9 {buf:8} 49 BA {resume:8} 41 83 79 04 01 75 44 48 8B 4B 28 48 85 C9 74 3B 83 B9 84 01 00 00 00 74 32 83 B9 88 2F 00 00 00 74 29 F0 41 FF 41 70 41 52 48 83 EC 28 48 8D 89 78 02 00 00 4D 8D 9A 09 EB 01 00 41 FF D3 48 83 C4 28 41 5A 49 83 C2 05 41 FF E2 48 8B 4B 28 31 D2 41 FF E2',
         },
         -- unit +0x184/+0x188 flight entities, entity +0x128 FC
         { name = 'pin_layout_list', feature = 'takeoff', kind = 'anchor',
@@ -105,7 +105,7 @@ return {
     layout = {
         bytes = 147584, mode_at = 4,
         stamps_at = 8, allowed_at = 12,
-        magic_at = 16, magic = 'FLYPIN12',
+        magic_at = 16, magic = 'FLYPIN13',
         dropped_at = 24, unmatched_at = 28,
         held_at = 32, free_at = 36, unsized_at = 40,
         table_at = 128, table_slots = 8192,
@@ -124,10 +124,10 @@ return {
     },
     -- [D44] pin_repick calls the engine's restart and skips the caller that restarts by itself: the found
     -- addresses must be these distances apart
-    distances = { { from = 'pin_repick', to = 'pin_call_restart', bytes = 145638 },
-        { from = 'pin_repick', to = 'pin_self_restarter', bytes = 113588 },
-        { from = 'pin_resume', to = 'pin_call_restart', bytes = 125931 } },
-    format = 161727,
-    build = '6ae2a00b',
-    source_sha = '277bd610462456daf6c737a6bc5b77844e10b25e053a3ba3f59f255a80aa39a0',
+    distances = { { from = 'pin_repick', to = 'pin_call_restart', bytes = 145430 },
+        { from = 'pin_repick', to = 'pin_self_restarter', bytes = 113572 },
+        { from = 'pin_resume', to = 'pin_call_restart', bytes = 125711 } },
+    format = 571743,
+    build = '6b12164d',
+    source_sha = '8b95d974ad91494dba79da1ff6f3534a4d91470f7fdc80f9074377d89c22540b',
 }

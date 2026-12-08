@@ -3,7 +3,8 @@
 
 One battle (``one``):
   1. refuses while anything heavy runs (game_process.busy_refusal: the owner's Warhammer3, another game, the
-     heavy-job lock, a pytest / auto_test / build_pack job) -- never waits, never touches a running game;
+     heavy-job lock, a pytest / auto_test / build_pack job) -- never touches a running game; [PATCH-906 2026-12-08]
+     the check is repeated every BUSY_POLL_S for up to BUSY_WAIT_S (each check printed) before it refuses;
   2. refuses when a pack to deploy is already in the game's data folder, or a pin_probe.cfg is already there;
   3. removes the stale appended probe records (PROBE_RECORDS) left in the game folder by an earlier run;
   4. copies each ``--deploy SRC=NAME`` pack into data/ (sha256 recorded), writes ``--pin-cfg`` if given;
@@ -52,11 +53,17 @@ DRIVER = HERE / "air_dive_autotest.py"
 GAME_ROOT = Path(os.environ.get("WH3_ROOT", r"D:\SteamLibrary\steamapps\common\Total War WARHAMMER III"))
 OUT_ROOT = Path(os.environ.get("FLYER_RUNS_DIR", r"D:\Projects\.worktrees\wh3-flyer-dive\runs"))
 PIN_CFG = "pin_probe.cfg"
+# [PATCH-906 2026-12-08, coordinator order] a busy machine at the start is waited for, then refused: the same check
+# every BUSY_POLL_S seconds, at most BUSY_WAIT_S seconds (a short pytest of another lane no longer costs a run)
+BUSY_WAIT_S, BUSY_POLL_S = 300, 5
 # the battle logs the mod and its recorders APPEND to (this run's part is cut out by size)
 APPENDED_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt", "lua_mod_log.txt", "flyer_dive_probe.txt")
 # the probe records a probe pack writes (removed before a run, collected after); flyer_recharge_probe.txt is
 # tools/probes/recharge_probe.lua's (D72), read with the run's status.txt / hp.txt by tools/probes/recharge_report.py
-PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt", "flyer_recharge_probe.txt")
+# [PATCH-906 2026-12-08] + smallflyer_pos3.txt (tools/probes/pos3_probe.lua, read by tools/probes/ref_report.py) and
+# flyer_flags906.txt (the lane's order-flag probe), so the driver, not a hand, removes and collects them
+PROBE_RECORDS = ("flyer_size_probe.txt", "reflect_probe.txt", "pin_probe.txt", "flyer_recharge_probe.txt",
+                 "smallflyer_pos3.txt", "flyer_flags906.txt")
 # the one report per record type
 REPORTS = {"reflect_probe.txt": "reflect_probe_report.py", "flyer_size_probe.txt": "flyer_size_probe_report.py",
            "pin_probe.txt": "pin_probe_report.py", "flyer_dive_probe.txt": "air_dive_probe_report.py"}
@@ -148,7 +155,8 @@ def release_lock(lock, token):
 
 def run_one(label, deploys, driver_args, out_root=OUT_ROOT, pin_cfg=None, busy=game_process.busy_refusal,
             game_root=GAME_ROOT, driver=DRIVER, timeout=DRIVER_TIMEOUT_S, lock=None,
-            game_running=game_process.running_game_refusal, share_machine=False):
+            game_running=game_process.running_game_refusal, share_machine=False,
+            busy_wait_s=BUSY_WAIT_S, busy_poll_s=BUSY_POLL_S, sleep=time.sleep):
     """One battle; returns (exit code, run.json dict). 6 = refused, nothing touched; a finished label (run.json
     present) is not run again."""
     if inside_repo(out_root):
@@ -162,7 +170,14 @@ def run_one(label, deploys, driver_args, out_root=OUT_ROOT, pin_cfg=None, busy=g
     recovered = recover(out_root, game_root, game_running, lock)
     if recovered:
         print(f"[flyer_run] {recovered}")
-    why = busy(own_pids=(os.getpid(),), games_only=True) if share_machine else busy(own_pids=(os.getpid(),))
+    checks = max(1, int(busy_wait_s // busy_poll_s) + 1)
+    for check in range(1, checks + 1):
+        why = busy(own_pids=(os.getpid(),), games_only=True) if share_machine else busy(own_pids=(os.getpid(),))
+        if not why:
+            break
+        print(f"[flyer_run] {label}: busy check {check}/{checks}: {why}")
+        if check < checks:
+            sleep(busy_poll_s)
     refusal = None
     if why:
         refusal = f"busy: {why}"

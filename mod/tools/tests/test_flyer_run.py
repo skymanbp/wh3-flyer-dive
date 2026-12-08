@@ -220,15 +220,41 @@ class Runner(unittest.TestCase):
         self.driver = root / "driver.py"
         self.driver.write_text(FAKE_DRIVER, encoding="utf-8")
         self.lock = root / "heavy.lock"
+        self.slept = []
 
     def tearDown(self):
         self.td.cleanup()
 
-    def one(self, label="r1", busy=lambda own_pids=(): None, extra=(), pin_cfg=None, game_running=lambda: None):
+    def one(self, label="r1", busy=lambda own_pids=(): None, extra=(), pin_cfg=None, game_running=lambda: None,
+            **wait):
+        # [PATCH-906 2026-12-08] the busy wait sleeps through a stub: the tests do not wait for real
+        wait.setdefault("sleep", self.slept.append)
         return flyer_run.run_one(label, [(self.pack, "probe_d15.pack")],
                                  ["--game", str(self.game), "--lock", str(self.lock)] + list(extra),
                                  out_root=self.out, busy=busy, game_root=self.game, driver=self.driver, timeout=60,
-                                 pin_cfg=pin_cfg, lock=self.lock, game_running=game_running)
+                                 pin_cfg=pin_cfg, lock=self.lock, game_running=game_running, **wait)
+
+    # [PATCH-906 2026-12-08] busy at the start: waited for (every BUSY_POLL_S, up to BUSY_WAIT_S), then refused
+    def test_busy_then_free_waits_and_runs(self):
+        answers = ["a python heavy job is running (pid 9)", "a python heavy job is running (pid 9)"]
+        code, res = self.one(busy=lambda own_pids=(): answers.pop(0) if answers else None)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(self.slept, [flyer_run.BUSY_POLL_S] * 2)
+        self.assertTrue((self.out / "r1" / "run.json").is_file())
+
+    def test_busy_throughout_refused_after_the_wait(self):
+        calls = []
+        code, res = self.one(busy=lambda own_pids=(): calls.append(1) or "heavy-job lock x is held")
+        self.assertEqual(code, 6)
+        self.assertEqual(len(calls), flyer_run.BUSY_WAIT_S // flyer_run.BUSY_POLL_S + 1)
+        self.assertEqual(sum(self.slept), flyer_run.BUSY_WAIT_S)
+        self.assertFalse((self.game / "data" / "probe_d15.pack").exists())
+
+    def test_no_wait_refuses_on_the_first_busy_check(self):
+        # reverse check of the wait: with no wait the old behaviour (refuse at once) comes back
+        calls = []
+        code, _res = self.one(busy=lambda own_pids=(): calls.append(1) or "busy", busy_wait_s=0)
+        self.assertEqual((code, len(calls), self.slept), (6, 1, []))
 
     def test_lock_held_during_and_released(self):
         code, res = self.one()

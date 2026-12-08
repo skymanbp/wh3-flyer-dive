@@ -200,10 +200,15 @@ CTRL_LIST_MAX = 64
 # stores of unit+0x32f8 reaches it; rsi = the unit, r13 = the old main controller on every path in; rsp is
 # 16-byte aligned; the caller's return address at [rsp+0x78]). The one caller that restarts on its own,
 # 0x1430462a4 (returning to 0x1430462fe), is skipped so the order is never restarted twice.
-REPICK_SITE, REPICK_RESUME_AT, RESTART_FN = 0x14302A74A, 8, 0x14304E030
+# [PATCH-906 2026-12-08] Addresses re-read from Warhammer3.exe 9.0.6.0 (PE timestamp 6b12164d). Every function these
+# caves enter, call or rely on is instruction-identical to 9.0.5.0 apart from relocation (docs/research/
+# 2026-12-08-patch-906.md section I; probes/patch906/fn_match.py). 9.0.5.0 values: REPICK_SITE 0x14302A74A,
+# RESTART_FN 0x14304E030, SELF_RESTARTER 0x1430462FE, RESUME_SITE 0x14302F445 (the prose in this file still cites
+# 9.0.5.0 addresses). The distances follow from them and stay checked in Lua at install.
+REPICK_SITE, REPICK_RESUME_AT, RESTART_FN = 0x142FFDE0A, 8, 0x143021620
 RESTART_FROM_RESUME = RESTART_FN - (REPICK_SITE + REPICK_RESUME_AT)      # checked in Lua at install
 RESTART_FROM_SITE = RESTART_FN - REPICK_SITE                              # the distance the site table carries
-SELF_RESTARTER = 0x1430462FE              # return address of 0x1430462a4's pick: it restarts the order itself
+SELF_RESTARTER = 0x1430199AE              # return address of the self-restarting pick (9.0.5: 0x1430462a4's)
 SELF_FROM_RESUME = SELF_RESTARTER - (REPICK_SITE + REPICK_RESUME_AT)
 SELF_FROM_SITE = SELF_RESTARTER - REPICK_SITE
 PICK_CALLER_UP = 0x78                     # 7 pushes + sub rsp,0x40 -> the caller's return address
@@ -211,7 +216,7 @@ PICK_RBX_UP = 0x98                        # the stolen mov rbx, [rsp+0x98] (rbx 
 # [D67, CRAWL-1122] pin_resume at 0x14302f445 in 0x14302f300, the exit of MELEE_INTERRUPT_STATE (handler table row
 # 0x14394f868, thunk 0x14302ecc8; its only reference): rbx = the state object, [rbx+0x28] = the unit; the stolen
 # ``mov rcx, [rbx+0x28]; xor edx, edx`` (6 bytes), then ``call 0x143025d14`` (clear every order, 5 bytes) at the resume
-RESUME_SITE, RESUME_STOLEN_LEN, CLEAR_CALL_LEN, RS_UNIT = 0x14302F445, 6, 5, 0x28
+RESUME_SITE, RESUME_STOLEN_LEN, CLEAR_CALL_LEN, RS_UNIT = 0x143002B11, 6, 5, 0x28   # [PATCH-906] 9.0.6.0
 RESUME_RESTART_FROM_RESUME = RESTART_FN - (RESUME_SITE + RESUME_STOLEN_LEN)       # checked in Lua at install
 RESUME_RESTART_FROM_SITE = RESTART_FN - RESUME_SITE
 UNIT_TABLE_AT = TABLE_AT + TABLE_SLOTS * ENTRY_BYTES
@@ -229,7 +234,8 @@ GROUND_PHASE = air_dive_rules.TAKEOFF_UNIT_HOLD_PHASE
 # 10: the restart moved to the picker's exit, so every re-pick restarts (REPICK-EXIT-1121)
 # 11: an uncharged flyer charge task no longer ends on the previous move's finish (D46, pin_chargewait)
 # 12: a flying unit's order is restarted, not cleared, when its melee interrupt ends (D67, pin_resume)
-MAGIC = b"FLYPIN12"
+# 13: [PATCH-906 2026-12-08] the same caves relocated to Warhammer3.exe 9.0.6.0 (new distances and lea displacements)
+MAGIC = b"FLYPIN13"
 MAX_MODELS = 1024                   # a larger flight list is not judged (free)
 CHAIN_MAX = 4                       # victim + three ancestors
 BUFFER_PLACEHOLDER = 0x1122334455667788
@@ -1161,7 +1167,8 @@ class Machine:
         uc.reg_write(x.UC_X86_REG_RCX, BLOCK)
         uc.reg_write(x.UC_X86_REG_R8, 0xA5A5A5A500000000 | (damage & 0xFFFFFFFF))
         sp = STACK + 0x8000
-        uc.mem_write(sp, struct.pack("<Q", 0x14326CF64) + bytes(TYPE_ARG - 8)
+        # [PATCH-906 2026-12-08] stand-in return address relocated to 9.0.6.0 (9.0.5.0: 0x14326CF64)
+        uc.mem_write(sp, struct.pack("<Q", 0x14326BB3C) + bytes(TYPE_ARG - 8)
                      + struct.pack("<I", kind & 0xFFFFFFFF) + b"\x77" * 12)
         before = {r: uc.reg_read(r) for r in self.all}
         hooks, state = [], {"read": False, "done": False}
@@ -1950,7 +1957,7 @@ def check(mutate=()):
     lst = UNIT + 0x7000
 
     def repick(label, mode=1, new=ctl_new, old=ctl_old, flyers=2, queue=1, members=(ctl_new,), count=None,
-               caller=0x14302870B + 5, want_restart=True):
+               caller=0x142FFBE03 + 5, want_restart=True):   # [PATCH-906] 9.0.6.0 (9.0.5.0: 0x14302870B)
         from unicorn import UC_HOOK_CODE, UcError
         x, uc = m.x, m.uc
         m.reset(mode=mode)
@@ -2448,8 +2455,10 @@ def check_exe(exe_path):
 
 
 # [D23] per regroup cave: (handler start, its "mov rbx, rcx", the parameter copy the handler calls just before)
-REGROUP_HANDLERS = {"pin_regroup1": (0x142F7F600, 0x142F7F60A), "pin_regroup2": (0x142F8FF54, 0x142F8FF61)}
-PARAM_COPY = 0x142DA511C
+# [PATCH-906 2026-12-08] 9.0.6.0 addresses (9.0.5.0: handlers 0x142F7F600 / 0x142F7F60A, 0x142F8FF54 / 0x142F8FF61,
+# copy 0x142DA511C); both handlers and the copy are instruction-identical to 9.0.5.0 (research 2026-12-08 section I)
+REGROUP_HANDLERS = {"pin_regroup1": (0x143161FD0, 0x143161FDA), "pin_regroup2": (0x143172698, 0x1431726A5)}
+PARAM_COPY = 0x142DA36C8
 # the registers a call may change (Win64), by every name capstone gives a part of them
 VOLATILE = {n: r for r, parts in (("rax", "eax ax al ah"), ("rcx", "ecx cx cl ch"), ("rdx", "edx dx dl dh"),
                                    ("r8", "r8d r8w r8b"), ("r9", "r9d r9w r9b"), ("r10", "r10d r10w r10b"),

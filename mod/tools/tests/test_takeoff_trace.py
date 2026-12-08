@@ -85,7 +85,7 @@ class TraceSiteTable(unittest.TestCase):
                       self.text)
         self.assertIn(f"bytes = {tt.BYTES},", self.text)
         self.assertEqual(tt.TRACE_AT, pin_cave_asm.BUFFER_BYTES)        # after the shipped table, not over it
-        self.assertIn("magic = 'FLYPIT12'", self.text)
+        self.assertIn("magic = 'FLYPIT13'", self.text)   # [PATCH-906 2026-12-08]
         self.assertNotEqual(tt.MAGIC, pin_cave_asm.MAGIC)
         for win in air_dive_rules.takeoff_window_table():
             self.assertIn(str(win), self.text)
@@ -109,7 +109,7 @@ class TraceSiteTable(unittest.TestCase):
             self.fail(f"the installed exe is a required input: {GAME_EXE}")
         found = tt.check_exe(GAME_EXE)
         self.assertEqual(found[tt.TICK_NAME], tt.TICK_EXE_SITE)
-        self.assertEqual(found["pin_hold"], 0x143053CFB)
+        self.assertEqual(found["pin_hold"], 0x1430273F3)   # [PATCH-906 2026-12-08] 9.0.6.0 (9.0.5.0: 0x143053CFB)
 
 
 # ---- the recorder, run for real ------------------------------------------------------------------------

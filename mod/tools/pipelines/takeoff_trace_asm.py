@@ -63,7 +63,7 @@ import cave_site_text  # noqa: E402 -- because rolepath above puts lib/ on sys.p
 import pin_cave_asm as base  # noqa: E402 -- same reason (pipelines/)
 
 TRACE_SITE = HERE / "takeoff_trace_site.lua"
-MAGIC = b"FLYPIT12"                 # a shipped table never adopts a traced buffer (cave_common.installed); 5: D11 raise
+MAGIC = b"FLYPIT13"                 # a shipped table never adopts a traced buffer (cave_common.installed); 5: D11 raise
 # 6: followed the shipped marker 6 (D23); the traced table carries the stamp and hold caves only, not the regroup ones
 # 7: follows the shipped FLYPINS7 (D37, windows one second longer)
 # 8: follows the shipped FLYPINS8 (D39, the unit table and the unit rule)
@@ -71,6 +71,7 @@ MAGIC = b"FLYPIT12"                 # a shipped table never adopts a traced buff
 # 10: follows the shipped FLYPIN10 (REPICK-EXIT-1121, pin_repick at the picker's exit)
 # 11: follows the shipped FLYPIN11 (D46, pin_chargewait)
 # 12: follows the shipped FLYPIN12 (D67, pin_resume)
+# 13: [PATCH-906 2026-12-08] follows the shipped FLYPIN13 (the caves relocated to Warhammer3.exe 9.0.6.0)
 TRACE_AT = base.BUFFER_BYTES        # 147584 since D39, a multiple of 64
 TRACE_ON_AT, TRACE_COUNT_AT = TRACE_AT, TRACE_AT + 4
 TRACE_RING_AT, TRACE_ENTRY, TRACE_SLOTS = TRACE_AT + 64, 32, 32768
@@ -84,7 +85,8 @@ TICK_NAME = "pin_tick"
 # cmp byte [rbx+0x64],r12b; je; mov edx,ebp; mov [rbx+0x38],r12d -- the first lines of the update
 TICK_PATTERN = "E8 ?? ?? ?? ?? 45 33 E4 48 8D 73 78 BD 01 00 00 00 44 38 63 64 74 0E 8B D5 44 89 63 38"
 TICK_AT, TICK_STOLEN = 5, "45 33 E4 48 8D 73 78"
-TICK_EXE_SITE = 0x143053C19
+# [PATCH-906 2026-12-08] 9.0.6.0: the update moved to 0x1430272cc, instruction-identical (9.0.5.0: 0x143053C19)
+TICK_EXE_SITE = 0x143027311
 CAVES = ("pin_stamp", "pin_hold", TICK_NAME)
 R = TRACE_RING_AT
 

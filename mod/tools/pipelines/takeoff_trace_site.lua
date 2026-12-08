@@ -65,7 +65,7 @@ return {
     layout = {
         bytes = 1196224, mode_at = 4,
         stamps_at = 8, allowed_at = 12,
-        magic_at = 16, magic = 'FLYPIT12',
+        magic_at = 16, magic = 'FLYPIT13',
         dropped_at = 24, unmatched_at = 28,
         held_at = 32, free_at = 36, unsized_at = 40,
         table_at = 128, table_slots = 8192,
@@ -80,8 +80,8 @@ return {
         trace_on_at = 147584, trace_count_at = 147588,
         trace_ring_at = 147648, trace_entry = 32, trace_slots = 32768,
     },
-    format = 649838,
-    build = '6ae2a00b',
-    source_sha = '9ea6cbb19faf1808eaebf2706936ea956d8966f76b5835aded158635404a0653',
+    format = 668204,
+    build = '6b12164d',
+    source_sha = 'a322a7c3c75b1a66cec1a455c942cf2aeceef10b0ab47bc9c971500b3f58bbc9',
     trace = true,
 }

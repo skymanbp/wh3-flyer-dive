@@ -6,7 +6,8 @@
   7 + 1, 7 + 1; the control 0 calls, 7 skips, 0 errors;
 * busy_refusal against stubbed process probes: free; the owner's game; another game; a Steam game folder (and
   the excepted one); the heavy-job lock; another python heavy job (and the runner's own pid); a probe that cannot
-  answer is a refusal (fail-closed);
+  answer is a refusal (fail-closed); a non-wh3 project's heavy job is ignored, a wh3 or unattributable one is not
+  (D76, 2026-12-08);
 * run_one against a fake game folder and a fake driver: a busy machine is refused with nothing touched; a pack
   already in data/ is refused; a run deploys, removes what it deployed, cuts this run's part of each appended log,
   collects the probe records, runs the matching report, writes run.json and LOG.md; a finished label is not run
@@ -180,6 +181,26 @@ class Busy(unittest.TestCase):
     def test_fail_closed(self):
         self.assertIn("process table unreadable", self.check(stalled="table"))
         self.assertIn("no answer", self.check(stalled="python"))
+
+    # [PATCH-906 2026-12-08, D76] the owner: another project's (NCCL's) pytest / builds never hold a wh3 start
+    def test_foreign_project_heavy_job_ignored(self):
+        nccl = "D:\\Projects\\Claude-Code-Local\\companion\\.venv\\Scripts\\python.exe\t"
+        self.assertIsNone(self.check(lines={9: nccl + "python -m pytest tests -n 4"}))          # by executable path
+        self.assertIsNone(self.check(lines={9: "C:\\Py\\python.exe\tpython -m pytest "
+                                            "D:/Projects/.worktrees/Claude-Code-Local/lane_a/tests"}))  # by argument
+        self.assertIsNone(self.check(lines={9: "\tpython /d/Projects/other-proj/build_pack.py"}))
+
+    def test_wh3_or_unattributable_heavy_job_still_blocks(self):
+        wh3 = "\tpython -m pytest D:\\Projects\\wh3-reto\\mod\\tools\\tests"
+        self.assertIn("python heavy job is running (pid 9)", self.check(lines={9: wh3}))
+        wt = "D:\\Projects\\.worktrees\\wh3-flyer-dive\\lane\\.venv\\python.exe\tpython -m pytest"
+        self.assertIn("python heavy job", self.check(lines={9: wt}))
+        mixed = "D:\\Projects\\Claude-Code-Local\\.venv\\python.exe\tpython -m pytest D:/Projects/wh3-reto/x"
+        self.assertIn("python heavy job", self.check(lines={9: mixed}))
+        relative = "C:\\Python313\\python.exe\tpython -m pytest tests -n 4"   # system python, relative paths
+        self.assertIn("python heavy job", self.check(lines={9: relative}))
+        bare_worktrees = "\tpython -m pytest D:\\Projects\\.worktrees"
+        self.assertIn("python heavy job", self.check(lines={9: bare_worktrees}))
 
 
 FAKE_DRIVER = r'''

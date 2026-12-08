@@ -1580,3 +1580,16 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   report, §G. How it is built and published (same repo with a second pack or a new repo; reuse of Workshop item
   3840651516 or a new item; titles; the SFO submod 3843730179; what subscribers are told) are open owner decisions
   (§H). Nothing is decided by the session.
+
+### D76 · The start check ignores pytest and pack builds of non-wh3 projects (2026-12-08)
+
+> Owner, 2026-12-08 afternoon, relayed by the coordinator about the NCCL sessions (`D:/Projects/Claude-Code-Local`
+> and its copies under `D:/Projects/.worktrees/Claude-Code-Local`): 「你直接并行，不用管NCCL。」
+
+- `game_process.busy_refusal` counts a python heavy job (pytest / auto_test.py / build_pack) only when it belongs
+  to wh3 mod work. A process whose executable path or command line names only non-wh3 project roots
+  (`D:/Projects/<name>` or `D:/Projects/.worktrees/<name>`, `<name>` not starting with `wh3-`) is ignored.
+- Still counted: a process that names any `wh3-` root, and a process that names no project root at all (system
+  python with relative paths; it cannot be attributed, so it is not assumed foreign).
+- Unchanged: the owner's game, other games, the heavy-job lock file, and fail-closed probes. Changed between runs
+  (right after slot 2), never during one. Details: `docs/research/2026-12-08-patch-906.md` §N.

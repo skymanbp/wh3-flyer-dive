@@ -8,6 +8,7 @@ mock.patch.object(auto_test, ...) are unchanged.
 / 游戏进程辅助：从 auto_test.py 原样搬出，供只需启动游戏的测试驱动共用。
 """
 import os
+import re
 import subprocess
 import time
 
@@ -306,6 +307,26 @@ OTHER_GAMES = ("overwatch.exe",)
 STEAM_GAMES_MARK, STEAM_GAMES_EXCEPT = "\\steamapps\\common\\", ("\\steamapps\\common\\starsavior\\",)
 HEAVY_LOCK = os.environ.get("HEAVY_JOB_LOCK", r"D:\Projects\.worktrees\_heavy_main.lock")
 HEAVY_PYTHON = ("pytest", "auto_test.py", "build_pack")
+# [PATCH-906 2026-12-08, D76] The owner: 「你直接并行，不用管NCCL。」 A heavy job counts only when it is wh3 mod work:
+# one whose executable path / command line names only project roots outside wh3 (D:/Projects/<name> or
+# D:/Projects/.worktrees/<name>, <name> not starting with "wh3-") is another project's and ignored; one that names no
+# root at all cannot be attributed and still counts.
+PROJECT_ROOT = re.compile(r"(?:\b[A-Za-z]:|(?<![\w.])/[A-Za-z])[\\/]Projects[\\/](?:\.worktrees[\\/])?([^\\/\"'\s]+)",
+                          re.IGNORECASE)
+WH3_PREFIX = "wh3-"
+
+
+def heavy_job_projects(text):
+    """The project names under D:/Projects (or its .worktrees) that ``text`` mentions, lower-case; names starting
+    with "." (a bare .worktrees) are not projects."""
+    return {m.group(1).lower() for m in PROJECT_ROOT.finditer(text or "") if not m.group(1).startswith(".")}
+
+
+def foreign_heavy_job(text):
+    """True when ``text`` (a process's executable path and command line) names at least one project root and none
+    of them is a wh3 project: another project's job, which never blocks a wh3 game start (D76)."""
+    names = heavy_job_projects(text)
+    return bool(names) and not any(n.startswith(WH3_PREFIX) for n in names)
 
 
 def image_path(pid):
@@ -328,10 +349,11 @@ def image_path(pid):
 
 
 def python_command_lines():
-    """{pid: command line} of every python process (WMI through PowerShell, 60 s at most). A query that fails or
-    stalls raises ProcessProbeStalled: unknown is never "free"."""
+    """{pid: executable path, a tab, command line} of every python process (WMI through PowerShell, 60 s at most;
+    the executable path since D76, so a venv python under another project is attributed even when its command
+    line says only "python"). A query that fails or stalls raises ProcessProbeStalled: unknown is never "free"."""
     cmd = ("Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
-           "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
+           "ForEach-Object { \"$($_.ProcessId)`t$($_.ExecutablePath)`t$($_.CommandLine)\" }")
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
                              timeout=60)
@@ -350,9 +372,10 @@ def python_command_lines():
 def busy_refusal(own_pids=(), games_only=False):
     """None when a heavy in-game run may start now, else every reason it may not: a running Warhammer3 (the
     owner's), another game (OVERWATCH, any program from a Steam game folder but the excepted one), the heavy-job
-    lock file, a python heavy job (pytest / auto_test.py / build_pack) other than ``own_pids``. Fail-closed: a
-    probe that cannot answer is a reason. ``games_only`` (flyer_run --share-machine, the owner's order
-    2026-11-22): the heavy-job lock and other python heavy jobs are not reasons; every game check stays."""
+    lock file, a python heavy job (pytest / auto_test.py / build_pack) other than ``own_pids`` and other than a
+    non-wh3 project's (``foreign_heavy_job``, D76). Fail-closed: a probe that cannot answer is a reason.
+    ``games_only`` (flyer_run --share-machine, the owner's order 2026-11-22): the heavy-job lock and other python
+    heavy jobs are not reasons; every game check stays."""
     why = []
     game = running_game_refusal()
     if game:
@@ -375,7 +398,7 @@ def busy_refusal(own_pids=(), games_only=False):
         why.append(f"heavy-job lock {HEAVY_LOCK} is held")
     try:
         heavy = [pid for pid, line in python_command_lines().items()
-                 if pid not in own_pids and any(h in line for h in HEAVY_PYTHON)]
+                 if pid not in own_pids and any(h in line for h in HEAVY_PYTHON) and not foreign_heavy_job(line)]
     except ProcessProbeStalled as exc:
         why.append(str(exc))
     else:

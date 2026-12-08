@@ -286,6 +286,39 @@ class OwnGame:
         return False
 
 
+GAME_IMAGE = "warhammer3.exe"
+
+
+def last_input_tick():
+    """[PATCH-906 report S6] The system's last keyboard / mouse input, GetTickCount ms (GetLastInputInfo). The drivers
+    press buttons through the game's UI (uic:SimulateLClick), which is not system input, so this moves only for a
+    person's (or another program's) real input."""
+    import ctypes
+    import ctypes.wintypes as wt
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+    info = LASTINPUTINFO()
+    info.cbSize = ctypes.sizeof(info)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        raise OSError("GetLastInputInfo failed")
+    return int(info.dwTime)
+
+
+def input_into_game(samples, start, end):
+    """[PATCH-906 report S6] The samples, between ``start`` and ``end`` (wall seconds, inclusive), at which real input
+    reached the game: Warhammer3 owned the foreground window and the system's last-input tick had advanced since the
+    previous sample. ``samples``: (wall seconds, foreground process name, last-input tick) in time order. A battle with
+    any such sample between its Deployed phase and its end is VOID: a person's keys or clicks can reach the player's
+    army (the evidence is the log, not a guess about the units)."""
+    hits, prev = [], None
+    for t, fg, tick in samples:
+        if prev is not None and start <= t <= end and (fg or "").lower() == GAME_IMAGE and tick != prev:
+            hits.append((t, fg, tick))
+        prev = tick
+    return hits
+
+
 def running_game_refusal():
     """None when no Warhammer3 runs, else why a driver must not launch (or
     touch the game folder): a running game it did not start is the user's.

@@ -407,5 +407,27 @@ class Runner(unittest.TestCase):
                                 ("B", [], ["--flyers", "c"])])
 
 
+class InputIntoGame(unittest.TestCase):
+    """[PATCH-906 report S6] a battle is VOID when real input reached the game during it: Warhammer3 owned the
+    foreground AND the system's last-input tick advanced since the previous sample."""
+
+    S = [(0, "Code.exe", 100), (2, "Code.exe", 900),          # typing elsewhere: not the game's
+         (4, "Warhammer3.exe", 900),                           # the game in front, no new input
+         (6, "Warhammer3.exe", 1500),                          # the game in front, new input: reached the game
+         (8, "StarSavior.exe", 2400), (10, "Warhammer3.exe", 2400)]
+
+    def test_only_new_input_with_the_game_in_front_counts(self):
+        self.assertEqual(game_process.input_into_game(self.S, 0, 10), [(6, "Warhammer3.exe", 1500)])
+
+    def test_outside_the_battle_window_does_not_count(self):
+        self.assertEqual(game_process.input_into_game(self.S, 7, 10), [])
+        self.assertEqual(game_process.input_into_game(self.S, 0, 5), [])
+
+    def test_last_input_tick_reads(self):
+        if os.name != "nt":
+            self.skipTest("GetLastInputInfo is Windows only")
+        self.assertIsInstance(game_process.last_input_tick(), int)
+
+
 if __name__ == "__main__":
     unittest.main()

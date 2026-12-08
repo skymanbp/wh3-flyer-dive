@@ -147,7 +147,11 @@ DMG_PATTERN = ("41 55 41 56 41 57 48 8D 6C 24 F9 48 81 EC A0 00 00 00 0F 57 C0 4
                "44 8B 7D 6F 44 8B F0 44 8A 6D 67 89 45 57 41 83 FF 02")
 DMG_AT = 0x4A
 DMG_STOLEN = "44 8B 7D 6F 44 8B F0 44 8A 6D 67 89 45 57"
-REFLECT_DAMAGE_RETURN = 0x14325BF90      # the reflection's own applier call returns here
+# [PATCH-906 2026-12-08] every address below is 9.0.6.0's (6b12164d), moved from 9.0.5 by probes/patch906/reloc.py
+# (the same offset in the same function, instruction and next 24 masked bytes compared); the caller names in the
+# strings are the 9.0.5 names they were read under. The matched-combat pair 0x142f8e737 / 0x142f8ebed sits in a
+# function CA changed; on 9.0.6 the two remaining applier calls of the 25 are 0x143170fcb / 0x1431714f6.
+REFLECT_DAMAGE_RETURN = 0x14325AB58      # the reflection's own applier call returns here
 # [d3-1118] the reflection check 0x14325bbec and the two per-soldier action updates that call it
 BRACE_PATTERN = ("48 8B C4 48 89 58 08 44 88 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A0 "
                  "48 81 EC 60 01 00 00")
@@ -165,29 +169,29 @@ CMUL_PATTERN = "E8 ?? ?? ?? ?? 0F 2F C6 0F 82 ?? ?? ?? ?? F3 44 0F 59 C7 40 84 E
 CMUL_AT, CMUL_STOLEN = 14, "F3 44 0F 59 C7"
 CALC_RET_FRAME = 0xC8                # 0x142e5fcb0: 5 pushes + sub rsp,0xa0 -> its return address
 CALC_RET2_FRAME = 0x158              # through 0x142e602ac (3 pushes + sub rsp,0x70): the next one up
-CALC_VIA_602AC = 0x142E60306
-CALC_CALLERS = {0x142E60306: "0x142e602ac (impact reflection / charge collision / matched combat)",
-                0x1430B077D: "0x1430b0570 (splash attack 0x143087068)", 0x142E39502: "0x142e3945c"}
-CALC_CALLERS_2 = {0x1430ADDCC: "0x1430adabc", 0x1430AF7B4: "0x1430af180 (impact reflection, matched combat)",
-                  0x1430B0284: "0x1430b008c (charge collision attack, hit processor)"}
-EXE_SITES = {"rf_refl": 0x1430AFAE4, "rf_dmg": 0x14325AA18,   # build 6ae2a00b
-             "rf_brace": 0x14325BBEC, "rf_act1": 0x14326A2BC, "rf_act2": 0x14326A958,
-             "rf_cgate": 0x142E60070, "rf_cmul": 0x142E600AF}
+CALC_VIA_602AC = 0x142E5EC9A
+CALC_CALLERS = {0x142E5EC9A: "0x142e602ac (impact reflection / charge collision / matched combat)",
+                0x142FC74ED: "0x1430b0570 (splash attack 0x143087068)", 0x142E37EAA: "0x142e3945c"}
+CALC_CALLERS_2 = {0x142FC4B3C: "0x1430adabc", 0x142FC6524: "0x1430af180 (impact reflection, matched combat)",
+                  0x142FC6FF4: "0x1430b008c (charge collision attack, hit processor)"}
+EXE_SITES = {"rf_refl": 0x142FC6854, "rf_dmg": 0x1432595E0,   # build 6b12164d (PATCH-906)
+             "rf_brace": 0x14325A7B4, "rf_act1": 0x143268EA8, "rf_act2": 0x143269530,
+             "rf_cgate": 0x142E5EA04, "rf_cmul": 0x142E5EA43}
 # the applier 0x14325a9c4's 25 call sites (return address = call + 5) by caller
 _APPLIER_SITES = {
-    "hit processor 0x14326cd24 (melee weapon hit)": (0x14326CF5F, 0x14326D0C0, 0x14326D167, 0x14326D212),
-    "hit processor twin 0x14325b54c": (0x14325B6DD, 0x14325B83E, 0x14325B8E5, 0x14325B990),
-    "splash attack 0x143087068": (0x1430874D0,),
-    "matched combat 0x142f72320": (0x142F724BF, 0x142F72529),
-    "matched combat 0x142f8cc94": (0x142F8CE13, 0x142F8CEB8),
-    "matched combat 0x142f8e0f8": (0x142F8E737, 0x142F8EBED),
-    "charge collision attack 0x143060e44 (type 6)": (0x14306109D,),
-    "impact 0x143061144 (type 5)": (0x143061961,),
-    "ranged / explosion 0x1430aaa88": (0x1430AAB7F,),
-    "impact reflection 0x14325bbec": (0x14325BF8B,),
-    "unidentified 0x142f8f508": (0x142F8F673,), "unidentified 0x14306824c": (0x143068323,),
-    "unidentified 0x14308c1d0": (0x14308C605,), "unidentified 0x1430be044": (0x1430BE1CB,),
-    "unidentified 0x1430be2d4": (0x1430BE637,), "unidentified 0x1430bec08": (0x1430BED2B,),
+    "hit processor 0x14326cd24 (melee weapon hit)": (0x14326BB37, 0x14326BC98, 0x14326BD3F, 0x14326BDEA),
+    "hit processor twin 0x14325b54c": (0x14325A2A5, 0x14325A406, 0x14325A4AD, 0x14325A558),
+    "splash attack 0x143087068": (0x1430F58D8,),
+    "matched combat 0x142f72320": (0x143155157, 0x1431551C1),
+    "matched combat 0x142f8cc94": (0x14316F6DB, 0x14316F780),
+    "matched combat 0x142f8e0f8": (0x143170FCB, 0x1431714F6),
+    "charge collision attack 0x143060e44 (type 6)": (0x1430CFD35,),
+    "impact 0x143061144 (type 5)": (0x1430D05F9,),
+    "ranged / explosion 0x1430aaa88": (0x142FC1993,),
+    "impact reflection 0x14325bbec": (0x14325AB53,),
+    "unidentified 0x142f8f508": (0x143171DB7,), "unidentified 0x14306824c": (0x1430D6F87,),
+    "unidentified 0x14308c1d0": (0x1430FAA0D,), "unidentified 0x1430be044": (0x142FD519F,),
+    "unidentified 0x1430be2d4": (0x142FD560B,), "unidentified 0x1430bec08": (0x142FD5CFF,),
 }
 APPLIER_CALLS = {site + 5: cls for cls, sites in _APPLIER_SITES.items() for site in sites}
 

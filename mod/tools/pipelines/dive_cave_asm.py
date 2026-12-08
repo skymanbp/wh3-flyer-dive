@@ -9,6 +9,10 @@ AIR-DIVE-CONTINUOUS-W1 (tools/pipelines/touchdown_probe_asm.py, §C11 steps
 6-8); this file is the shipping subset of those caves without any logger.
 Warhammer3.exe 9.0.5 (6ae2a00b); the game's own build check is the site
 search (every pattern must match exactly once, with the expected bytes).
+[PATCH-906 2026-12-08, D77] Ported to 9.0.6.0 (6b12164d): every site was found again by its pattern except
+dv_through, whose block CA rewrote (docs/research/2026-12-08-patch-906.md §C change 1, §P); the call-site
+callees, dv_spent's fixed distance and dv_through below are 9.0.6's. The 9.0.5 addresses in the notes below are
+kept as the record of where each site was read.
 
 * ``dv_through`` (charge-goal chooser 0x143096e20, 29 bytes replaced): the
   engine gives a charge either the front-rank contact point (an entity in the
@@ -183,7 +187,7 @@ MOD_DIR = HERE.parent.parent
 SITE_LUA = Path("script/campaign/flyer_dive/data/dive_site.lua")
 EXE = Path(r"D:/SteamLibrary/steamapps/common/Total War WARHAMMER III/Warhammer3.exe")
 
-BUILD = "6ae2a00b"
+BUILD = "6b12164d"      # [PATCH-906 2026-12-08] 9.0.6.0 (was 6ae2a00b, 9.0.5.0)
 OWNER, FEATURE = "flyer_dive", "dive"
 MODE_AT, ALLOWED_AT, MAGIC_AT, SKIP_SPEED_AT = 0, 4, 8, 16
 SKIPPED_AT, THROUGHS_AT, KEPT_AT = 20, 24, 28
@@ -247,7 +251,9 @@ GLIDED_AT = SPED_AT + 12         # [D71] ticks dv_glide set a held slide's veloc
 # +0x1a0 / +0x238 one tick behind). Capping +0x1c8 alone (battle spent2) was undone on the next tick: all four are
 # capped at the slot's lowest speed.
 SPEED_COPIES = (0x1C8, 0x23C, 0x1A0, 0x238)
-SPENT_SITE, SPENT_RESUME_LEN, STOP_WRAPPER = 0x143050269, 8, 0x14308B420
+# [PATCH-906 2026-12-08] 9.0.6.0: dv_spent 0x143023859, the stop-flight wrapper (dv_keep) 0x1430f9828 (9.0.5:
+# 0x143050269 / 0x14308b420; distance 242,103 -> 876,495)
+SPENT_SITE, SPENT_RESUME_LEN, STOP_WRAPPER = 0x143023859, 8, 0x1430F9828
 WRAPPER_FROM_RESUME = STOP_WRAPPER - (SPENT_SITE + SPENT_RESUME_LEN)
 SPENT_DISTANCE = STOP_WRAPPER - SPENT_SITE
 RIG_BUF = 0x4000                              # the emulator rigs' buffer map: the marked layout (dive_mark_asm) must fit [D66]
@@ -279,8 +285,12 @@ ORIG_PLACEHOLDER = 0x2233445566778899       # the original callee of a call-site
 
 # name: (pattern, at, stolen bytes, resume offset after the site or None)
 CAVES = {
-    "dv_through": ("41 8B 81 04 01 00 00 FF C8 83 F8 01 76 0C F6 87 C4 00 00 00 02 44 8A C3 74 03 41 B0 01",
-                   0, "41 8B 81 04 01 00 00 FF C8", 29),
+    # [PATCH-906 2026-12-08] 9.0.6.0 0x1431052f3, CA's rewritten block (37 bytes; 9.0.5 was 29 at 0x143096e20):
+    # mov eax,[r9+0x104] / mov r10,r9 / dec eax / cmp eax,1 / mov al,[rdi+0xc4] / ja ground / test al,8 / je front /
+    # ground: mov r8b,bl / test al,2 / je done / front: mov r8b,1 / done: (0x143105318). r10 is read later
+    # (0x143105485 mov rcx,r10); eax and the flags are dead after it (movzx eax,r8b; no flag read before a write)
+    "dv_through": ("41 8B 81 04 01 00 00 4D 8B D1 FF C8 83 F8 01 8A 87 C4 00 00 00 77 04 A8 08 74 07 44 8A C3 "
+                   "A8 02 74 03 41 B0 01", 0, "41 8B 81 04 01 00 00 4D 8B D1", 37),
     "dv_skip": ("48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 4C 89 68 20 55 41 56 41 57 48 8B EC "
                 "48 83 EC 40 48 8B 41 08 48 8B F9", 0, "48 8B C4 48 89 58 08", None),
     "dv_keep": ("40 53 48 83 EC 20 33 D2 48 8B D9 E8 08 30 FF FF 33 D2 48 8B CB",
@@ -337,24 +347,27 @@ CAVES = {
 # first byte (checked statically: 0x143088cb5 -> 0x143088d66,
 # 0x143263c29 -> 0x143263cef; none into 0x143093e30..0x143093e40 or
 # 0x1430977eb..0x1430977f5).
+# [PATCH-906 2026-12-08] callees on 9.0.6.0 (out/site_check.txt): stop + re-path 0x1430e98b4 (9.0.5 0x14307b4b0),
+# ground path-to 0x1430e99bc (0x14307b5b8), stop-at-point 0x142f75dec (0x1431341b0), the re-plan test 0x14300cd7c
+# (0x14303969c), the per-model flight update 0x1430272cc (0x143053bd4); all byte-identical functions (§C)
 CALL_SITES = {
-    "dv_engage": {"call_at": 6, "callee": 0x14307B4B0, "entity": "rcx", "counter": ENGAGED_AT,
+    "dv_engage": {"call_at": 6, "callee": 0x1430E98B4, "entity": "rcx", "counter": ENGAGED_AT,
                   "pre": "    movaps xmm2, xmm7\n    mov rdx, rax\n"},
-    "dv_reorder": {"call_at": 3, "callee": 0x14307B4B0, "entity": "rcx", "counter": REORDERED_AT,
+    "dv_reorder": {"call_at": 3, "callee": 0x1430E98B4, "entity": "rcx", "counter": REORDERED_AT,
                    "pre": "    mov r9d, esi\n"},
-    "dv_reorder_move": {"call_at": 5, "callee": 0x14307B5B8, "entity": "qword ptr [rdi + 8]",
+    "dv_reorder_move": {"call_at": 5, "callee": 0x1430E99BC, "entity": "qword ptr [rdi + 8]",
                         "counter": REORDERED_AT, "pre": "    movss dword ptr [rbp + 0x14], xmm0\n"},
-    "dv_attack_move": {"call_at": 12, "callee": 0x14307B4B0, "entity": "rsi", "counter": ENGAGED_AT,
+    "dv_attack_move": {"call_at": 12, "callee": 0x1430E98B4, "entity": "rsi", "counter": ENGAGED_AT,
                        "pre": "    movaps xmm2, xmm6\n    mov rdx, rax\n    mov rcx, rsi\n    xor r9d, r9d\n"},
-    "dv_tick_move": {"call_at": 6, "callee": 0x14307B5B8, "entity": "qword ptr [rbx + 8]",
+    "dv_tick_move": {"call_at": 6, "callee": 0x1430E99BC, "entity": "qword ptr [rbx + 8]",
                      "counter": REORDERED_AT, "pre": "    movss dword ptr [rsp + 0x74], xmm3\n"},
-    "dv_settle": {"call_at": 9, "callee": 0x1431341B0, "entity": "rdi", "counter": SETTLED_AT,
+    "dv_settle": {"call_at": 9, "callee": 0x142F75DEC, "entity": "rdi", "counter": SETTLED_AT,
                   "pre": "    mov rdx, rax\n    xor r8d, r8d\n    mov rcx, rdi\n"},
     # [AIR-DIVE-BRACE-W1 round 4] not a skip on speed: commit_source (its own test, al = 0 when it skips)
-    "dv_commit": {"call_at": 7, "callee": 0x14303969C, "entity": "rcx", "counter": COMMITTED_AT,
+    "dv_commit": {"call_at": 7, "callee": 0x14300CD7C, "entity": "rcx", "counter": COMMITTED_AT,
                   "pre": "    mov r8, qword ptr [rbx + 0x38]\n    mov rcx, rdi\n", "kind": "commit"},
     # [D66 addendum] not a skip: the call is always made, then spent_source asks the stop-flight wrapper
-    "dv_spent": {"call_at": 3, "callee": 0x143053BD4, "entity": "qword ptr [rdi]", "counter": ENDED_AT,
+    "dv_spent": {"call_at": 3, "callee": 0x1430272CC, "entity": "qword ptr [rdi]", "counter": ENDED_AT,
                  "pre": "    mov rcx, rdi\n", "kind": "spent"},
 }
 
@@ -1011,13 +1024,18 @@ orig:
     mov eax, dword ptr [r9 + {LAYER_OFF:#x}]
     dec eax
     cmp eax, 1
-    jbe one
-    test byte ptr [rdi + {FLAGS_OFF:#x}], 2
+    mov al, byte ptr [rdi + {FLAGS_OFF:#x}]
+    ja ground
+    test al, 8
+    je one
+ground:
     mov r8b, bl
+    test al, 2
     je back
 one:
     mov r8b, 1
 back:
+    mov r10, r9
     mov r11, {RESUME_PLACEHOLDER:#x}
     jmp r11
 """
@@ -1281,8 +1299,9 @@ STEP_FACTOR = 1
 
 def check_through(code):
     """mode 1 + flyer (own or ridden) -> r8b = bl whatever +0x104 and the order
-    flags hold, counted; otherwise the original's r8b (1 when +0x104 is 1 or 2
-    or flag bit 2 is set, else bl); always resumes, other registers kept."""
+    flags hold, counted; otherwise the original's r8b -- [PATCH-906 2026-12-08] 9.0.6's rule: 1 when (+0x104 is
+    1 or 2 and flag bit 0x08 is clear) or flag bit 0x02 is set, else bl; always resumes with r10 = r9 (CA's
+    `mov r10, r9`, read after the block), other registers kept."""
     from unicorn import x86_const as X
     CODE, RESUME, BUF, STACK, OBJ = 0x100000, 0x120000, 0x200000, 0x400000, 0x500000
     keep = (X.UC_X86_REG_RCX, X.UC_X86_REG_RDX, X.UC_X86_REG_RBX, X.UC_X86_REG_RSI, X.UC_X86_REG_RDI,
@@ -1291,7 +1310,7 @@ def check_through(code):
     for mode in (1, 0):
         for fc_self, fc_parent in ((True, None), (False, True), (False, False), (False, None)):
             for layer in (0, 1, 2, 3):
-                for flags in (0x0A, 0x04, 0x02, 0x00):
+                for flags in (0x0A, 0x04, 0x02, 0x00, 0x08, 0x0C, 0x0E):
                     n += 1
                     mu = _uc()
                     for base, size in ((CODE, 0x1000), (RESUME, 0x1000), (BUF, RIG_BUF), (STACK, 0x10000),
@@ -1314,10 +1333,13 @@ def check_through(code):
                         mu.reg_write(r, v)
                     mu.emu_start(CODE, RESUME + 1, count=100 * STEP_FACTOR)
                     flyer = fc_self or bool(fc_parent)
-                    want = BL if (mode == 1 and flyer) else (1 if layer in (1, 2) or flags & 2 else BL)
+                    want = BL if (mode == 1 and flyer) else (
+                        1 if (layer in (1, 2) and not flags & 8) or flags & 2 else BL)
                     r8 = mu.reg_read(X.UC_X86_REG_R8)
                     cnt = struct.unpack("<I", bytes(mu.mem_read(BUF + THROUGHS_AT, 4)))[0]
                     bad = [r for r in keep if mu.reg_read(r) != vals[r]]
+                    if mu.reg_read(X.UC_X86_REG_R10) != ent:
+                        bad.append("r10 != r9")
                     if (mu.reg_read(X.UC_X86_REG_RIP) != RESUME + 1 or r8 & 0xFF != want or r8 >> 8 != 0x8888_77
                             or bad or cnt != (1 if mode == 1 and flyer else 0)):
                         fails.append(f"through mode {mode} self {fc_self} parent {fc_parent} layer {layer} "
@@ -2630,6 +2652,10 @@ MUTANTS = (
      "    nop\n    mov r11, qword ptr [r9 + 0x128]"),
     ("through keeps the flag", "dv_through", "    mov r8b, bl\n    jmp back", "    mov r8b, 1\n    jmp back"),
     ("through misses a ridden flyer", "dv_through", "    mov r11, qword ptr [r11 + 0x128]\n", "    mov r11, 0\n"),
+    # [PATCH-906 2026-12-08] the 9.0.6 rule for non-flyers and the r10 copy CA's block leaves
+    ("through runs the 9.0.5 rule", "dv_through", "    test al, 8\n    je one\n", "    jmp one\n"),
+    ("through drops flag 0x02", "dv_through", "    test al, 2\n    je back\n", "    jmp back\n"),
+    ("through leaves r10 the buffer", "dv_through", "back:\n    mov r10, r9\n", "back:\n"),
     ("skip on the old scalar speed", "dv_skip", "movss xmm0, dword ptr [r11 + 0xe0]",
      "movss xmm0, dword ptr [r11 + 0x23c]"),
     ("skip on state 30 only", "dv_skip", "    je moving\n", "    jne pass\n"),

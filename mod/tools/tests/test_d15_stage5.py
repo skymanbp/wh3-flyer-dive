@@ -134,29 +134,32 @@ class _Exe:
 
 
 class StaticReading(unittest.TestCase):
+    # [PATCH-906 2026-12-08] the addresses are 9.0.6.0's (6b12164d), moved from 9.0.5 by probes/patch906/reloc.py:
+    # same function, same offset, instruction and next 24 masked bytes compared; the participant vtable and its
+    # getters were re-derived from the relocated lea; the comments below keep the 9.0.5 addresses they were read at.
     def test_bracing_update_reads_no_enemy(self):
         # 0x143090a39..0x143090af0: attributes 3 / 4 of the soldier's own unit (+0x36c8), then the kv rules, then
         # "or byte [rbx+0x68], 8" -- no position, no other entity is read on the way
-        code = _Exe.read(0x143090A39, 0x143090AF4 - 0x143090A39)
+        code = _Exe.read(0x1430FEE35, 0x1430FEEF0 - 0x1430FEE35)
         self.assertTrue(code.endswith(bytes.fromhex("804B6808")))
         for pos in (bytes([0x88, 0, 0, 0]), bytes([0x90, 0, 0, 0])):       # +0x88 / +0x90 displacements
             self.assertNotIn(pos, code)
 
     def test_reflection_multiply(self):
         # [D51] the block 0x142e6004c..0x142e600af of the damage calculator 0x142e5fcb0
-        self.assertEqual(_Exe.read(0x142E60052, 10), bytes.fromhex("F3410F10BC2470660000"))   # xmm7 = kv +0x6670
+        self.assertEqual(_Exe.read(0x142E5E9E6, 10), bytes.fromhex("F3410F10BC2470660000"))   # xmm7 = kv +0x6670
         self.assertEqual(_Exe.read(dive_reflect_asm.EXE_SITE, 5), dive_reflect_asm.REPLACED)  # mulss xmm8, xmm7
-        self.assertEqual(_Exe.read(0x142E600B4, 3), bytes.fromhex("4084ED"))                  # test bpl, bpl next
+        self.assertEqual(_Exe.read(0x142E5EA48, 3), bytes.fromhex("4084ED"))                  # test bpl, bpl next
         # the striker not braced jumps past the multiply (je 0x142e600b4), the charge factor below the threshold
         # jumps away (jb 0x142e6028a): the multiply runs only when every engine gate held
-        self.assertEqual(_Exe.read(0x142E60089, 2), bytes.fromhex("7429"))
-        self.assertEqual(0x142E6008B + 0x29, 0x142E600B4)
-        self.assertEqual(_Exe.read(0x142E600A9, 2), bytes.fromhex("0F82"))
-        self.assertEqual(0x142E600AF + struct.unpack("<i", _Exe.read(0x142E600AB, 4))[0], 0x142E6028A)
+        self.assertEqual(_Exe.read(0x142E5EA1D, 2), bytes.fromhex("7429"))
+        self.assertEqual(0x142E5EA1F + 0x29, 0x142E5EA48)
+        self.assertEqual(_Exe.read(0x142E5EA3D, 2), bytes.fromhex("0F82"))
+        self.assertEqual(0x142E5EA43 + struct.unpack("<i", _Exe.read(0x142E5EA3F, 4))[0], 0x142E5EC1E)
         # the getter: rdi->vfunc[+8], for the participant vtable 0x143ae0278 mov rax, [rcx + 8]; ret
-        self.assertEqual(_Exe.read(0x142E600B9, 9), bytes.fromhex("488B07488BCFFF5008"))      # the engine calls it
-        getter = struct.unpack("<Q", _Exe.read(0x143AE0278 + 8, 8))[0]
-        self.assertEqual(getter, 0x1408D9B70)
+        self.assertEqual(_Exe.read(0x142E5EA4D, 9), bytes.fromhex("488B07488BCFFF5008"))      # the engine calls it
+        getter = struct.unpack("<Q", _Exe.read(0x143AC6370 + 8, 8))[0]
+        self.assertEqual(getter, 0x1408D0C00)
         self.assertEqual(_Exe.read(getter, 5), dive_reflect_asm.GET_PLAIN)
 
 

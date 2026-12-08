@@ -57,11 +57,13 @@ class DiveSiteTable(unittest.TestCase):
         self.assertEqual(named, [(n, dive_cave_asm.FEATURE, "cave") for n in dive_cave_asm.CAVES]
                          + [("dv_brace", dive_cave_asm.FEATURE, "cave"), ("dv_reflect", dive_cave_asm.FEATURE, "cave")])
         self.assertIn(f"    owner = '{dive_cave_asm.OWNER}',", self.text.splitlines())
-        self.assertIn("    resume_at = { dv_through = 29, dv_engage = 11, dv_reorder = 8, dv_reorder_move = 10, "
+        # [PATCH-906 2026-12-08] dv_through replaces CA's 9.0.6 block, 37 bytes (29 on 9.0.5)
+        self.assertIn("    resume_at = { dv_through = 37, dv_engage = 11, dv_reorder = 8, dv_reorder_move = 10, "
                       "dv_attack_move = 17, dv_tick_move = 11, dv_settle = 14, dv_commit = 12, dv_spent = 8, dv_brace = 26, "
                       "dv_reflect = 5 },", self.text.splitlines())
-        # [D66 addendum] dv_spent calls dv_keep's site: the installer checks the distance (0x14308b420 - 0x143050269)
-        self.assertIn("    distances = { { from = 'dv_spent', to = 'dv_keep', bytes = 242103 } },", self.text.splitlines())
+        # [D66 addendum] dv_spent calls dv_keep's site: the installer checks the distance; [PATCH-906 2026-12-08]
+        # 9.0.6.0: 0x1430f9828 - 0x143023859 (9.0.5: 0x14308b420 - 0x143050269 = 242103)
+        self.assertIn("    distances = { { from = 'dv_spent', to = 'dv_keep', bytes = 876495 } },", self.text.splitlines())
         self.assertNotIn("facing", self.text)
         self.assertIn("            at = 14, expect = 'F3 44 0F 59 C7',", self.text.splitlines())
         # [AIR-DIVE-RELEASE-W1] each call-site cave names the call it replaces
@@ -86,6 +88,50 @@ class DiveSiteTable(unittest.TestCase):
         found = dive_cost_asm.check_exe(GAME_EXE)
         self.assertEqual(sorted(found), sorted(list(dive_cave_asm.CAVES) + ["dv_brace", "dv_reflect"]))
         self.assertEqual({k: found[k] for k in ("dv_brace", "dv_reflect")}, dive_cost_asm.EXE_SITES)
+
+    def test_through_replaces_cas_whole_block_and_nothing_jumps_in(self):
+        """[PATCH-906 2026-12-08] dv_through on 9.0.6.0 replaces the 37 bytes CA rewrote (0x1431052f3): the block
+        decodes to CA's rule, and no jump or call from outside the block lands inside it (byte scan over every code
+        section; the block's own two inner jumps are seen, so the scan is not blind)."""
+        if not GAME_EXE.is_file():
+            raise RuntimeError(f"required input missing: installed game exe {GAME_EXE}")
+        import capstone
+        import numpy as np
+        import pefile
+        site = dive_cost_asm.check_exe(GAME_EXE)["dv_through"]
+        pe = pefile.PE(str(GAME_EXE), fast_load=True)
+        image = pe.OPTIONAL_HEADER.ImageBase
+        n = dive_cave_asm.CAVES["dv_through"][3]
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        got = [f"{i.mnemonic} {i.op_str}" for i in md.disasm(pe.get_data(site - image, n), site)]
+        self.assertEqual(got, ["mov eax, dword ptr [r9 + 0x104]", "mov r10, r9", "dec eax", "cmp eax, 1",
+                               "mov al, byte ptr [rdi + 0xc4]", f"ja {site + 0x1b:#x}", "test al, 8",
+                               f"je {site + 0x22:#x}", "mov r8b, bl", "test al, 2", f"je {site + n:#x}",
+                               "mov r8b, 1"])
+        lo, hi, hits = site + 1, site + n - 1, []
+        for s in pe.sections:
+            if not s.Characteristics & 0x20000000:
+                continue
+            a = np.frombuffer(s.get_data(), dtype=np.uint8)
+            va0, m = image + s.VirtualAddress, len(a) - 6
+            b0, b1 = a[:m], a[1:m + 1]
+
+            def rel32(p):
+                v = (a[p].astype(np.int64) | (a[p + 1].astype(np.int64) << 8) | (a[p + 2].astype(np.int64) << 16)
+                     | (a[p + 3].astype(np.int64) << 24))
+                return np.where(v >= 1 << 31, v - (1 << 32), v)
+            for p, size in ((np.nonzero((b0 == 0xE8) | (b0 == 0xE9))[0].astype(np.int64), 5),
+                            (np.nonzero((b0 == 0x0F) & (b1 >= 0x80) & (b1 <= 0x8F))[0].astype(np.int64), 6),
+                            (np.nonzero(((b0 >= 0x70) & (b0 <= 0x7F)) | (b0 == 0xEB))[0].astype(np.int64), 2)):
+                if size == 2:
+                    r = a[p + 1].astype(np.int64)
+                    dest = va0 + p + 2 + np.where(r >= 128, r - 256, r)
+                else:
+                    dest = va0 + p + size + rel32(p + size - 4)
+                sel = (dest >= lo) & (dest <= hi)
+                hits += [(int(va0 + x), int(y)) for x, y in zip(p[sel], dest[sel])]
+        self.assertEqual([h for h in hits if not site <= h[0] < site + n], [])
+        self.assertEqual(sorted(hits), [(site + 0x15, site + 0x1b), (site + 0x19, site + 0x22)])
 
 
 if __name__ == "__main__":

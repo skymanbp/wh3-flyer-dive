@@ -51,33 +51,36 @@ class _Exe:
 
 
 class StaticReading(unittest.TestCase):
+    # [PATCH-906 2026-12-08] the addresses are 9.0.6.0's (6b12164d), moved from 9.0.5 by probes/patch906/reloc.py:
+    # same function, same offset, instruction and next 24 masked bytes compared; the participant vtable and its
+    # getters were re-derived from the relocated lea; the comments below keep the 9.0.5 addresses they were read at.
     def test_interface_vtable(self):
         # 0x1430a2b84: lea rax,[rip+0xa3d6ed] -> 0x143ae0278, stored at [rcx]; [rcx+8] = rdx (the entity)
-        code = _Exe.read(0x1430A2B84, 0x1F)
+        code = _Exe.read(0x142FB9B8C, 0x1F)
         self.assertEqual(code[:3], b"\x48\x8d\x05")
-        self.assertEqual(0x1430A2B8B + struct.unpack_from("<i", code, 3)[0], 0x143AE0278)
+        self.assertEqual(0x142FB9B93 + struct.unpack_from("<i", code, 3)[0], 0x143AC6370)
         self.assertIn(b"\x48\x89\x51\x08", code)
-        slots = {s: struct.unpack("<Q", _Exe.read(0x143AE0278 + s, 8))[0] for s in (0x38, 0x48, 0x50)}
-        self.assertEqual(slots, {0x38: 0x1430B7A44, 0x48: 0x1430B8F38, 0x50: 0x1408FC020})
+        slots = {s: struct.unpack("<Q", _Exe.read(0x143AC6370 + s, 8))[0] for s in (0x38, 0x48, 0x50)}
+        self.assertEqual(slots, {0x38: 0x142FCE6F4, 0x48: 0x142FCFF18, 0x50: 0x1408F15E0})
         # slot 0x50: mov rax,[rcx+8]; movzx eax,byte [rax+0x68]; shr al,3; and al,1; ret
-        self.assertEqual(_Exe.read(0x1408FC020, 14), bytes.fromhex("488B41080FB64068C0E8032401C3"))
+        self.assertEqual(_Exe.read(0x1408F15E0, 14), bytes.fromhex("488B41080FB64068C0E8032401C3"))
         # slot 0x38: the unit's attribute 0x27 (lea edx,[rax+0x27]; call 0x1414755e0)
-        self.assertEqual(_Exe.read(0x1430B7A61, 3), bytes.fromhex("8D5027"))
+        self.assertEqual(_Exe.read(0x142FCE711, 3), bytes.fromhex("8D5027"))
 
     def test_bracing_update_sets_the_bit_and_the_multiplier(self):
         # or byte [rbx+0x68],8 ; divss xmm7,xmm9 ; movss [rbx+0xbc],xmm9
-        self.assertEqual(_Exe.read(0x143090AF0, 4), bytes.fromhex("804B6808"))
-        self.assertEqual(_Exe.read(0x143090AF9, 9), bytes.fromhex("F3440F118BBC000000"))
+        self.assertEqual(_Exe.read(0x1430FEEEC, 4), bytes.fromhex("804B6808"))
+        self.assertEqual(_Exe.read(0x1430FEEF5, 9), bytes.fromhex("F3440F118BBC000000"))
         self.assertEqual(rpa.BRACE_FLAGS, 0x68)
         self.assertEqual(rpa.BRACED_BIT, 0x8)
 
     def test_unit_fraction_against_the_threshold(self):
         # movss xmm0,[rax+0x6740] ; comiss xmm0,[rbx+0x3c18] ; setb al
-        self.assertEqual(_Exe.read(0x143041C4E, 18), bytes.fromhex("F30F108040670000" "0F2F83183C0000" "0F92C0"))
+        self.assertEqual(_Exe.read(0x143015312, 18), bytes.fromhex("F30F108040670000" "0F2F83183C0000" "0F92C0"))
         # registration: lea rcx,[rsi+0x66e0] (value at +0x60) with the rule's name
-        self.assertEqual(_Exe.read(0x1405C17DE, 7), bytes.fromhex("488D8EE0660000"))
+        self.assertEqual(_Exe.read(0x1404F8CAE, 7), bytes.fromhex("488D8EE0660000"))
         # the unit fraction: movss xmm0,[rdi+0x3c18] after test byte [rcx+0x68],8
-        self.assertEqual(_Exe.read(0x14304E789, 4), bytes.fromhex("F6416808"))
+        self.assertEqual(_Exe.read(0x143021D79, 4), bytes.fromhex("F6416808"))
         self.assertEqual(rpa.UNIT_BRACED, 0x3C18)
 
 

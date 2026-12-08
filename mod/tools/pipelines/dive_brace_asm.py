@@ -63,7 +63,7 @@ SITE = ("45 84 E4 74 06 F3 41 0F 59 56 54 F3 0F 10 4B 4C 45 84 ED 74 05 F3 0F 59
         "F3 41 0F 10 6E 70 0F 28 C1 8A 55 78")
 STOLEN, RESUME_OFF = "45 84 E4 74 06", 26
 REPLACED = bytes.fromhex("4584E47406F3410F595654F30F104B4C4584ED7405F30F594B54")
-EXE_SITE = 0x1431781E9
+EXE_SITE = 0x1431460BD       # [PATCH-906 2026-12-08] 9.0.6.0 (9.0.5 0x1431781e9; the solver is byte-identical)
 BODY_OFF = 0x68                      # body = entity + 0x68
 MASS, BRACE = 0x4C, 0x54             # in the body
 CHAIN = 4                            # links followed through +0x2e0 (dv_cost's depth)

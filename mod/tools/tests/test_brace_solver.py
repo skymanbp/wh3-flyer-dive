@@ -9,7 +9,7 @@ Pinned here (system Python: no keystone, no unicorn):
   (and rsp) left changed, memory written only on the stack and through rdx (the buffer), no call, no rip-relative
   operand, every jump inside the cave, one ret (the push / ret return) at the end, the replaced code's last
   flag-setter (test r13b, r13b) right before the return;
-* the installed exe holds the pattern exactly once at 0x1431781e9, its first 26 bytes are the replaced code, and
+* the installed exe holds the pattern exactly once at 0x1431460bd (9.0.6.0; 9.0.5 0x1431781e9), its first 26 bytes are the replaced code, and
   they decode to the solver's own instructions (the brace multiplies of PAIR-SOLVER-1120); no jump or call from
   outside lands inside the replaced range (byte scan; the scan finds the range's own internal jump when told not to
   skip it);
@@ -154,8 +154,9 @@ class SiteTable(unittest.TestCase):
 
     def test_current_and_the_marker(self):
         self.assertTrue(dive_cost_asm.check_site_file(MOD_DIR))
-        self.assertIn("magic = 'FLYDIV10'", self.text)
-        self.assertEqual(dive_cost_asm.MAGIC, b"FLYDIV10")
+        # [PATCH-906 2026-12-08] FLYDIV11: dv_through on 9.0.6.0 (D77)
+        self.assertIn("magic = 'FLYDIV11'", self.text)
+        self.assertEqual(dive_cost_asm.MAGIC, b"FLYDIV11")
         self.assertEqual(len(dive_cost_asm.MAGIC), 8)       # [D72] the buffer keeps eight bytes for it
         self.assertIn("dv_brace = 26, dv_reflect = 5 }", self.text)
         self.assertIn(f"            pattern = '{brace.SITE}',", self.text.splitlines())
@@ -221,8 +222,10 @@ class InstalledExe(unittest.TestCase):
 
     def test_replaced_bytes_are_the_solvers_brace_multiplies(self):
         got = [f"{i.mnemonic} {i.op_str}" for i in _decode(brace.REPLACED, brace.EXE_SITE)]
-        self.assertEqual(got, ["test r12b, r12b", "je 0x1431781f4", "mulss xmm2, dword ptr [r14 + 0x54]",
-                               "movss xmm1, dword ptr [rbx + 0x4c]", "test r13b, r13b", "je 0x143178203",
+        # [PATCH-906 2026-12-08] the branch targets follow the site (9.0.6.0 0x1431460bd; 9.0.5 0x1431781e9)
+        s = brace.EXE_SITE
+        self.assertEqual(got, ["test r12b, r12b", f"je {s + 0xb:#x}", "mulss xmm2, dword ptr [r14 + 0x54]",
+                               "movss xmm1, dword ptr [rbx + 0x4c]", "test r13b, r13b", f"je {s + 0x1a:#x}",
                                "mulss xmm1, dword ptr [rbx + 0x54]"])
         # the stolen bytes end on an instruction boundary
         self.assertEqual(sum(i.size for i in _decode(brace.REPLACED)[:2]), len(bytes.fromhex(brace.STOLEN.replace(" ", ""))))
@@ -269,7 +272,8 @@ class InstalledExe(unittest.TestCase):
 
     def test_nothing_jumps_into_the_replaced_range(self):
         self.assertEqual(self.branches_into(True), [])
-        self.assertIn((0x1431781EC, 0x1431781F4), self.branches_into(False))      # the scan sees the range's own je
+        # the scan sees the range's own je ([PATCH-906] relative to the 9.0.6.0 site; 9.0.5 0x1431781ec -> 0x1431781f4)
+        self.assertIn((brace.EXE_SITE + 3, brace.EXE_SITE + 0xB), self.branches_into(False))
 
 
 def luajit():

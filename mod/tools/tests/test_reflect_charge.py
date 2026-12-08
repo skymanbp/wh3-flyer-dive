@@ -64,6 +64,9 @@ class _Exe:
 
 
 class StaticReading(unittest.TestCase):
+    # [PATCH-906 2026-12-08] the addresses are 9.0.6.0's (6b12164d), moved from 9.0.5 by probes/patch906/reloc.py:
+    # same function, same offset, instruction and next 24 masked bytes compared; the participant vtable and its
+    # getters were re-derived from the relocated lea; the comments below keep the 9.0.5 addresses they were read at.
     def _registration(self, at, field, name):
         # lea rcx,[rsi+field]; mov r9,rbx; mov r8,rdi; lea rdx,[rip+name]
         code = _Exe.read(at, 20)
@@ -74,26 +77,26 @@ class StaticReading(unittest.TestCase):
         self.assertEqual(_Exe.read(target, len(name) + 1), name.encode() + b"\0")
 
     def test_rules_registered_at_their_fields(self):
-        self._registration(0x1405C17AC, 0x6610, "charge_reflect_damage_multiplier")
-        self._registration(0x1405C17C5, 0x6678, "charge_reflect_min_charge_factor_threshold")
-        self._registration(0x1405C07F3, 0x24A8, "impact_reflection_knockback_chance")
+        self._registration(0x1404F8C7C, 0x6610, "charge_reflect_damage_multiplier")
+        self._registration(0x1404F8C95, 0x6678, "charge_reflect_min_charge_factor_threshold")
+        self._registration(0x1404F7CC3, 0x24A8, "impact_reflection_knockback_chance")
 
     def test_value_is_sixty_bytes_in(self):
         # the impact reflection reads +0x24a0 (rule at +0x2440: impact_reflection_final_damage_modifier) and
         # +0x2508 (rule at +0x24a8: impact_reflection_knockback_chance)
-        self.assertEqual(_Exe.read(0x1430AFB24, 8), bytes.fromhex("F3 0F 10 B0 A0 24 00 00".replace(" ", "")))
-        self.assertEqual(_Exe.read(0x1430AFB45, 6), bytes.fromhex("8B B0 08 25 00 00".replace(" ", "")))
+        self.assertEqual(_Exe.read(0x142FC6894, 8), bytes.fromhex("F3 0F 10 B0 A0 24 00 00".replace(" ", "")))
+        self.assertEqual(_Exe.read(0x142FC68B5, 6), bytes.fromhex("8B B0 08 25 00 00".replace(" ", "")))
 
     def test_the_calculator_reads_and_multiplies(self):
-        self.assertEqual(_Exe.read(0x142E60052, 10), bytes.fromhex("F3410F10BC2470660000"))   # movss xmm7,[r12+0x6670]
-        self.assertEqual(_Exe.read(0x142E60091, 10), bytes.fromhex("F3410F10B424D8660000"))   # movss xmm6,[r12+0x66d8]
-        self.assertEqual(_Exe.read(0x142E600AF, 5), bytes.fromhex("F3440F59C7"))             # mulss xmm8,xmm7
-        self.assertEqual(rpa.EXE_SITES["rf_cmul"], 0x142E600AF)
+        self.assertEqual(_Exe.read(0x142E5E9E6, 10), bytes.fromhex("F3410F10BC2470660000"))   # movss xmm7,[r12+0x6670]
+        self.assertEqual(_Exe.read(0x142E5EA25, 10), bytes.fromhex("F3410F10B424D8660000"))   # movss xmm6,[r12+0x66d8]
+        self.assertEqual(_Exe.read(0x142E5EA43, 5), bytes.fromhex("F3440F59C7"))             # mulss xmm8,xmm7
+        self.assertEqual(rpa.EXE_SITES["rf_cmul"], 0x142E5EA43)
 
     def test_applier_classes_cover_every_call_site(self):
         import numpy as np
         pe = _Exe.load()
-        base, target, found = pe.OPTIONAL_HEADER.ImageBase, 0x14325A9C4, set()
+        base, target, found = pe.OPTIONAL_HEADER.ImageBase, 0x14325958C, set()
         for sec in pe.sections:
             if not sec.Characteristics & 0x20000000:
                 continue
@@ -202,7 +205,7 @@ dofile(probe_path)
 phases.Deployed()
 -- one damage call (victim 0xAB00CD01, thread 7, clock 12) and one multiplier (thread 7, clock 11)
 local d = L.dmg_ring_at
-put(d, u64(0x14326D217)); put(d + 8, u64(0x1AB00CD01)); put(d + 16, u64(0x1EE00FF02)); put(d + 24, u32(40))
+put(d, u64(0x14326BDEF)); put(d + 8, u64(0x1AB00CD01)); put(d + 16, u64(0x1EE00FF02)); put(d + 24, u32(40))
 put(d + 28, u32(5)); put(d + 32, u32(500)); put(d + 36, u32(1)); put(d + 40, u64(0x1AB00CD01))
 put(d + 48, u32(7)); put(d + 52, u32(12))
 -- [d15-1118] victim braced 0x69, verdict 1, attacker 0x1A1000010 riding 0x1A1000020, healths, mark 2 age 21
@@ -214,7 +217,7 @@ put(d + 120, u32(4)); put(d + 124, u32(1)); put(L.dmg_count_at, u32(1))
 dput(DL.mark_ring_at, u64(0x1A1000020) .. u64(0x1BB00CC03) .. u32(480) .. u32(2) .. u32(25) .. u32(1))
 dput(DL.mark_count_at, u32(1))
 local c = L.cr_ring_at
-put(c, u64(0x1C0000010)); put(c + 8, u64(0x1D0000020)); put(c + 16, u64(0x142E60306)); put(c + 24, u64(0x1430AF7B4))
+put(c, u64(0x1C0000010)); put(c + 8, u64(0x1D0000020)); put(c + 16, u64(0x142E5EC9A)); put(c + 24, u64(0x142FC6524))
 put(c + 32, u32(2)); put(c + 36, string.char(0x9A, 0x99, 0x59, 0x3F)); put(c + 40, string.char(0x33, 0x33, 0x33, 0x3F))
 put(c + 44, string.char(0, 0, 0, 0x40)); put(c + 48, u32(7)); put(c + 52, u32(11))
 put(c + 56, string.char(0, 0, 0xA0, 0x3F)); put(c + 64, u64(0x1AB00CD01)); put(c + 124, u32(1)); put(L.cr_count_at, u32(1))
@@ -226,6 +229,9 @@ io.stdout:write("PTR " .. table.concat(ptr) .. "\n")
 '''
 
 
+# [PATCH-906 2026-12-08] the synthetic records carry 9.0.6.0 return addresses (the probe's constants moved with
+# probes/patch906/reloc.py): melee hit 0x14326bdef, calculator caller 0x142e5ec9a / 0x142fc6524, reflection
+# 0x14325ab58, impact 0x1430d05fe (9.0.5: 0x14326d217, 0x142e60306 / 0x1430af7b4, 0x14325bf90, 0x143061966)
 class Recorder(unittest.TestCase):
     def test_d_and_c_lines(self):
         luajit = shutil.which("luajit")
@@ -239,7 +245,7 @@ class Recorder(unittest.TestCase):
         lines = proc.stdout.splitlines()
         self.assertFalse([ln for ln in lines if ln.startswith(("STOP", "FAIL"))], lines)
         # [round 3] +56 soldier flags, +60 verdict, +64 unit braced fraction bits, +68 the soldier's +0x318
-        self.assertIn("D 1000 500 000000014326D217 AB00CD01 EE00FF02 40 5 1 AB00CD01 7 12 00000069 00000001 "
+        self.assertIn("D 1000 500 000000014326BDEF AB00CD01 EE00FF02 40 5 1 AB00CD01 7 12 00000069 00000001 "
                       "50000100 00000001 A1000010 A1000020 000004B0 000003B6 000024B8 0000238C 00000002 00000015 "
                       "BB00CC03 00000004", lines)
         # [d15-1118] the dive buffer's address went into rf_dmg's header, little-endian; the mark event
@@ -249,10 +255,10 @@ class Recorder(unittest.TestCase):
         self.assertIn("PTR 00007FF4DFFA0010", lines)
         self.assertTrue(any(ln.startswith("S ") and ln.endswith("mark=1 lost_mark=0") for ln in lines), lines)
         c = next(ln for ln in lines if ln.startswith("C ")).split()
-        self.assertEqual(c[1:7], ["1000", "2", "C0000010", "D0000020", "0000000142E60306", "00000001430AF7B4"])
+        self.assertEqual(c[1:7], ["1000", "2", "C0000010", "D0000020", "0000000142E5EC9A", "0000000142FC6524"])
         self.assertAlmostEqual(rrep.f32(c[7]), 0.85, places=5)
         self.assertEqual((rrep.f32(c[9]), rrep.f32(c[10]), c[11], c[12], c[13]), (2.0, 1.25, "7", "11", "AB00CD01"))
-        self.assertTrue(any(ln.startswith("CS 1000 2 0000000142E60306 00000001430AF7B4 n=1") for ln in lines), lines)
+        self.assertTrue(any(ln.startswith("CS 1000 2 0000000142E5EC9A 0000000142FC6524 n=1") for ln in lines), lines)
         self.assertTrue(any(ln.startswith("S ") and "cr=1 lost_cr=0" in ln for ln in lines), lines)
         # and the report reads the same lines
         on, units, refl, dmg, hp, other = rrep.parse("BATTLE x on: buffer\n" + "\n".join(lines) + "\n")
@@ -276,15 +282,15 @@ class Report(unittest.TestCase):
                                  "MULTIPLIER NOT APPLIED 0 calls")
 
     def test_pairs_on_the_same_thread_only(self):
-        dmg = [{"ret": "000000014326D217", "unit": "AA", "victim": "V1", "type": 0, "thread": 9, "clock": 5},
-               {"ret": "000000014325BF90", "unit": "BB", "victim": "V2", "type": 0, "thread": 7, "clock": 6}]
-        other = ["C 1 2 T S 0000000142E60306 0 3F59999A 3F333333 40000000 3FA00000 7 4 V2 0 0 0",
-                 "CS 1 2 0000000142E60306 0 n=1"]
+        dmg = [{"ret": "000000014326BDEF", "unit": "AA", "victim": "V1", "type": 0, "thread": 9, "clock": 5},
+               {"ret": "000000014325AB58", "unit": "BB", "victim": "V2", "type": 0, "thread": 7, "clock": 6}]
+        other = ["C 1 2 T S 0000000142E5EC9A 0 3F59999A 3F333333 40000000 3FA00000 7 4 V2 0 0 0",
+                 "CS 1 2 0000000142E5EC9A 0 n=1"]
         out = rrep.charge_reflect_summary(other, dmg, {})
         self.assertTrue(any("multiplier fed: impact reflection 0x14325bbec on BB" in ln for ln in out), out)
 
     def test_call_class(self):
-        self.assertEqual(rrep.call_class("0000000143061966"), "impact 0x143061144 (type 5)")
+        self.assertEqual(rrep.call_class("00000001430D05FE"), "impact 0x143061144 (type 5)")
         self.assertEqual(rrep.call_class("00000001400000FF"), "unknown call site")
 
 

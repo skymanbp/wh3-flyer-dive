@@ -1593,3 +1593,35 @@ instruction from the owner. Built offline on branch `brace-solver-1120`; nothing
   python with relative paths; it cannot be attributed, so it is not assumed foreign).
 - Unchanged: the owner's game, other games, the heavy-job lock file, and fail-closed probes. Changed between runs
   (right after slot 2), never during one. Details: `docs/research/2026-12-08-patch-906.md` §N.
+
+### D77 · The old mod stays full and is ported to 9.0.6; the control mod is a separate subset; pages link (2026-12-08)
+
+Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that the charge leaves the old mod.
+
+> Owner, about 14:36, answering the coordinator's questions (verbatim): 「旧的：保留仍有用的部分，包括冲锋抗性的适配等等，
+> 以及我们的冲击伤害，同时对原版这次更新改动的部分进行适配。我严重怀疑原版没有我们现在的冲击伤害效果好，且冲穿效果应该不如
+> 我们，毕竟我们是微调过的。文字说明的开头说明一下9.0.6的更新跟我们有点重复，然后写一下和9.0.6的重叠部分以及相比原版更优秀
+> 的部分，其他不要动。文字改之前发给我看，然后给我看和现在的说明不同的地方。新的：把起飞、同时落地、不被拉回等操作上的改进单
+> 独再做成一个模组，然后在两边的页面上互相关联一下。旧的模组那边这些功能也不要去掉，两者属于包含关系。」
+>
+> On the braced-line rule (brace stops and hurts a diving flyer): 「这就是我们做的比原版更好的地方」
+>
+> About 14:40–14:45: 「旧模组首页上记得加一句喷ca抄mod不要脸的话。太气人了。」 then 「以后所有mod，包括我们已经发布的mod，都要加
+> 这段话做固定开头。怒喷ca不要脸乱抄mod恶心人。这以后就是我们的开场白。」
+
+- **Old mod (item 3840651516)** stays a full mod on 9.0.6. The dive half is ported (the take-off half already is,
+  FLYPIN13) with its impact damage, the braced-line rule and Charge Reflection, adapted to CA's three engine changes
+  (report §C) and to CA's 9.0.6 data. CA's changed rows are not reverted, except columns our tuning deliberately
+  sets; those are listed in the report.
+- **New mod**: the control subset already built (take-off, landing together / bobbing fix, not pulled back, the
+  rest of the control pack). The old mod contains everything the new one has (an inclusion, not a split).
+  Working title, from the owner's earlier words: EN "Renyi's Flying Unit Control Improvements" / CN
+  「Renyi的飞行单位操作改进」.
+- **Pages**: the two pages link to each other. The old page gets a new opening paragraph only: that 9.0.6 overlaps
+  ours a little, what overlaps, and what is better than vanilla; nothing else changes. The whole text and the list
+  of differences from the live text go to the owner before anything is published. "Better than vanilla" is written
+  only where a measurement supports it.
+- **Fixed opening paragraph**, for every mod from now on, including published ones: the coordinator drafts the
+  wording with the owner. The lane leaves a marked placeholder line at the very top of each page draft and does not
+  write the wording.
+- **Data-fix upload**: the owner skipped that question. A skip is not a yes: no data-fix upload.

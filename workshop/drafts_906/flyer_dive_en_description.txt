@@ -1,0 +1,50 @@
+[FIXED OPENING PARAGRAPH: placeholder line; the wording is the coordinator's and the owner's]
+
+[b]About game update 9.0.6:[/b] CA's 9.0.6 lets air-to-ground charges carry on after contact, which overlaps a little with this mod's dive and plough. This mod is updated for 9.0.6 and keeps its own dive. Compared with vanilla 9.0.6: here braced units stop and hurt a diving flyer, while in vanilla 9.0.6 flyers go straight through braced lines [PENDING MEASUREMENT on 9.0.6 for this mod]; impact damage and how far a flyer ploughs through an unbraced line [PENDING MEASUREMENT].
+Only want the control part (take-off, landing together, not pulled back)? It is also available on its own: [url=NEW_ITEM_LINK]Renyi's Flying Unit Control Improvements[/url].
+
+[h1]Flying Charge Overhaul[/h1]
+Flyers now charge like flyers. Dragons, griffons, pegasi, manticores and every other flying unit dive in at an angle, land carrying their speed, and plough into the enemy line until the bodies they hit slow them down. Multi-entity flyers land together, and models that have taken off keep following orders instead of being pulled back down by models still held on the ground.
+
+[h2]What changes[/h2]
+[list]
+[*][b]Dive and plough.[/b] The charge comes in at a shallow angle instead of dropping straight down. Flyers now actually dive into the enemy and deal impact damage.
+[*][b]Whole units land together.[/b] Every model of a multi-entity flyer lands with its unit; no single model drops alone at its starting spot and splits the unit in two.
+[*][b]No bounce after landing.[/b] Multi-entity flyers no longer get pulled back up into the air when the leader touches down.
+[*][b]Fairer take-off.[/b] Take-off is now judged per model, and by the time since the last melee hit.
+[*][b]More obedient.[/b] Models that have taken off fly on with their unit's orders and are no longer pulled back down by models still held on the ground.
+[*][b]Moving attack animation.[/b] Every flyer gets a moving attack.
+[*][b]Breath in melee.[/b] Dragon breath and similar breath abilities can be used while engaged or grounded. Can be adjusted with MCT.
+[*][b]MCT settings.[/b] With the Mod Configuration Tool you can switch breath in melee on or off, set how strongly braced units resist a dive, and set how much Charge Reflection damage flying units take.
+[/list]
+Applies to both sides, AI included.
+
+[h2]Vanilla vs this mod[/h2]
+[b]Vanilla:[/b]
+[img]https://images.steamusercontent.com/ugc/10327900668420899908/7DDC1F0939478C95210EA5497A7D15AC1BEDC5A2/[/img]
+[b]With this mod:[/b]
+[img]https://images.steamusercontent.com/ugc/17009336563682047570/B4977218DAFED3A5CA42FFE8E3B9F7FD92509698/[/img]
+
+[h2]Requirements[/h2]
+[list]
+[*][b]memreader Plus (win64 / Proton)[/b] is required for the dive, braced-line and take-off rules. Without it those parts switch off and only the animation and stat changes apply.
+[/list]
+
+[h2]Multiplayer[/h2]
+Multiplayer campaign/battle supported.
+
+[h2]Compatibility[/h2]
+[list]
+[*]Playing with SFO: Grimhammer III? Also subscribe to the [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3843730179]SFO compatibility submod[/url].
+[*]Any mod that changes the same flyer unit rows, mounts or battle entities wins or loses by load order.
+[*]This mod replaces the vanilla table that stops abilities in melee. A mod that ships the same table conflicts.
+[/list]
+
+[h2]Notes[/h2]
+Each battle writes three small log files to the game folder (flyer_dive.txt, flyer_takeoff.txt, flyer_breath.txt). Include them when you report a problem.
+Time zone: US Eastern Time (EST). I'll try to reply to comments as soon as I can.
+
+[h2]Credits[/h2]
+[list]
+[*]memreader Plus by Druwski (PKozdra on GitHub), for the memory access this mod is built on.
+[/list]

@@ -1,0 +1,4 @@
+Against 3840651516_english_after.txt (3145 bytes, LF): ONE insertion at byte offset 160, after line 2 (the blank line after the opening paragraph) and before line 3 '[h1]Flying Charge Overhaul[/h1]'. Nothing else changes. The inserted lines:
+  + [b]About game update 9.0.6:[/b] CA's 9.0.6 lets air-to-ground charges carry on after contact, which overlaps a little with this mod's dive and plough. This mod is updated for 9.0.6 and keeps its own dive. Compared with vanilla 9.0.6: braced units stop a diving flyer here, while vanilla flyers go straight through braced lines; and dragons land and plough into the line instead of stopping at its front. [PENDING MEASUREMENT: that braced units also hurt the diving flyer.]
+  + Only want the control part (take-off, landing together, not pulled back)? It is also available on its own: [url=NEW_ITEM_LINK]Renyi's Flying Unit Control Improvements[/url].
+  + 

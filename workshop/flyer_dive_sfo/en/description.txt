@@ -1,3 +1,5 @@
+[b]My standard opening:[/b] CA: copying modders' work into your patches without a word of credit is shameless and disgusting. Here's to your early bankruptcy.
+
 [h1]Flying Charge Overhaul - SFO Compatibility[/h1]
 Lets Flying Charge Overhaul run with SFO: Grimhammer III without undoing SFO's flying units.
 

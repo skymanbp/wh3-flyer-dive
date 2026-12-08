@@ -75,10 +75,29 @@ local cfg = { dist = 250, spacing = 250, settle_ms = 3000,
 -- list of ability keys the Python side derived as breaths)
 cfg.scenario, cfg.breath = "charge", {}
 cfg.engage_ms, cfg.breath_ms, cfg.away_ms, cfg.away_m = 3000, 15000, 25000, 150
--- [PATCH-906 2026-12-08] the breath and move-away orders go out per lane at the first 100 ms sample at or after
--- their time when that lane is in melee (a landed dragon's in-melee flag flickers on 9.0.6), at most this long
--- later; then the order goes out anyway and the judge reports "not in melee"
-cfg.order_wait_ms = 10000
+-- [PATCH-906 2026-12-08, report §O1] the breath and move-away orders go out per lane at the first 100 ms sample
+-- at or after their time when that lane is in melee CONTACT: is_in_melee() true on at least contact_need of the
+-- last contact_window samples, the current one included (a landed dragon's in-melee flag flickers every 0.1-0.4 s
+-- on 9.0.6). A lane not in contact at the order's time gets its attack order again, once per order (a breath order
+-- replaces the attack order; run control906_engage: the star dragon then hovered 4-7 m above its target and never
+-- came back into melee). No contact within order_wait_ms: the order is NOT given and "NOCONTACT ..." is written
+-- (the judge fails the lane; not a FAIL line, which would end the battle for every lane).
+cfg.order_wait_ms = 20000
+cfg.contact_need, cfg.contact_window = 3, 5
+
+-- [contact-gate begin] pure: no game calls (tests run this block under LuaJIT, test_air_dive_autotest.py)
+-- hist: the lane's in-melee samples, newest last (true / false). Returns "order" when the order may go now,
+-- "timeout" when the wait is over without contact, else "wait"; and the count of in-melee samples in the window.
+local function contact_gate(hist, now, at, wait_ms, need, window)
+    local n, k = #hist, 0
+    for j = math.max(1, n - window + 1), n do
+        if hist[j] then k = k + 1 end
+    end
+    if n > 0 and hist[n] and k >= need then return "order", k end
+    if now >= at + wait_ms then return "timeout", k end
+    return "wait", k
+end
+-- [contact-gate end]
 -- [AIR-DIVE-TAKEOFF-W1 2026-11-12] melee_off_<i>=<ms>: from that battle time
 -- lane i's target has the engine attribute melee_disabled (it stays in contact
 -- but does not attack; 0 = from the start). CYCLE scenario (scenario=cycle):
@@ -348,7 +367,7 @@ local function run_engage(lanes, ux, uz)
         status(fmt("abilities %d owned=%s breath=%s", i,
             table.concat(names, ","), tostring(pick)))
     end
-    -- [PATCH-906 2026-12-08] per lane: the breath / away order waits for melee (cfg.order_wait_ms)
+    -- [PATCH-906 2026-12-08, §O1] per lane: the breath / away order waits for melee contact (cfg.order_wait_ms)
     local function order_breath(i, lane)
         local u = lane.flyer.unit
         local ok, err = pcall(function()
@@ -370,23 +389,39 @@ local function run_engage(lanes, ux, uz)
         end)
         if not ok then status(fmt("FAIL away %d order: %s", i, tostring(err))) end
     end
-    local pending = {}
+    -- [PATCH-906 §O1] per lane: the in-melee history, the orders still to give, the re-engages already given
+    local pending, hist, reengaged = {}, {}, {}
     local function due(now, i, lane, what, at, fn)
         if not pending[what .. i] or now < at then return end
-        local in_melee = false
-        pcall(function() in_melee = lane.flyer.unit:is_in_melee() end)
-        if in_melee or now >= at + cfg.order_wait_ms then
+        if what == "away" and pending["breath" .. i] then return end      -- the breath order goes first
+        local h = hist[i]
+        local gate, k = contact_gate(h, now, at, cfg.order_wait_ms, cfg.contact_need, cfg.contact_window)
+        if gate == "order" then
             pending[what .. i] = nil
             fn(i, lane)
+        elseif gate == "timeout" then
+            pending[what .. i] = nil
+            status(fmt("NOCONTACT %d %s waited=%d in_melee=%d/%d", i, what, now - at, k,
+                math.min(#h, cfg.contact_window)))
+        elseif not reengaged[what .. i] and not h[#h] then
+            reengaged[what .. i] = true
+            local ok, err = pcall(function() lane.flyer.uc:attack_unit(lane.target.unit, true, true) end)
+            status(fmt("reengage %d %s ok=%s %s", i, what, tostring(ok), ok and "" or tostring(err)))
         end
     end
     for i, _ in ipairs(lanes) do
+        hist[i] = {}
         if keys[i] then pending["breath" .. i] = true end
         pending["away" .. i] = true
     end
     bm:repeat_callback(function()
         local now = bm:time_elapsed_ms()
         for i, lane in ipairs(lanes) do
+            local in_melee = false
+            pcall(function() in_melee = lane.flyer.unit:is_in_melee() == true end)
+            local h = hist[i]
+            h[#h + 1] = in_melee
+            if #h > cfg.contact_window then table.remove(h, 1) end
             due(now, i, lane, "breath", cfg.breath_ms, order_breath)
             due(now, i, lane, "away", cfg.away_ms, order_away)
         end

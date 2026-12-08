@@ -1,0 +1,5 @@
+# patch-906 third slot (research section O; only what still needs the game). From wt/mod:
+#   python -P tools/pipelines/flyer_run.py list tools/probes/patch906/jobs_906c.txt --out-root D:/Projects/.worktrees/wh3-flyer-dive/patch-906/runs
+# C1b: the control pack, engage scenario with the contact gate (§O1): every order waits for melee contact, a lane
+# out of contact is re-engaged once, no contact in 20 s = NOCONTACT and the lane fails. Same lanes as control906_engage.
+control906_engage2 --deploy ../../packs/control_rec/flyer_control_improvements.pack=flyer_control_improvements.pack -- --test-pack flyer_control_improvements.pack --memreader --scenario engage

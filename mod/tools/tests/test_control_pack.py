@@ -91,10 +91,13 @@ class NextSlotRecords(unittest.TestCase):
         text = (TOOLS_DIR / "pipelines/air_dive_autotest.lua").read_text(encoding="utf-8")
         start = text.index("local function run_engage")
         body = text[start:text.index("\nend\n", start)]
-        self.assertIn("cfg.order_wait_ms = 10000", text)
+        # [PATCH-906 2026-12-08, report §O1] the wait is for measured contact (contact_gate), bounded at 20 s, and
+        # a lane without contact has its order withheld instead of given anyway (gate cases: test_air_dive_autotest)
+        self.assertIn("cfg.order_wait_ms = 20000", text)
         self.assertIn('due(now, i, lane, "breath", cfg.breath_ms, order_breath)', body)
         self.assertIn('due(now, i, lane, "away", cfg.away_ms, order_away)', body)
-        self.assertIn("if in_melee or now >= at + cfg.order_wait_ms then", body)
+        self.assertIn("contact_gate(h, now, at, cfg.order_wait_ms, cfg.contact_need, cfg.contact_window)", body)
+        self.assertNotIn("if in_melee or now >= at + cfg.order_wait_ms then", body)   # the old order-anyway rule
         self.assertNotIn("end, cfg.breath_ms)", body)       # no fixed-time breath order left
         self.assertNotIn("end, cfg.away_ms)", body)         # no fixed-time away order left
 

@@ -141,6 +141,7 @@ python -P tools/pipelines/flyer_run.py one d15std_sword --deploy P=probe_d15.pac
 
 1. **D3 起飞**（约 4 分钟）。拷 `base/flyer_dive_takeoff.pack`、`pin_record.pack`。
    `python -P tools/pipelines/air_dive_autotest.py --test-pack flyer_dive_takeoff.pack --pack-after pin_record.pack --memreader --scenario engage --cmd scenario=cycle,fight_ms=90000,cycle_away_ms=8000 --target wh_main_emp_inf_swordsmen --flyers wh2_main_def_inf_harpies,wh_main_brt_cav_pegasus_knights,wh2_dlc10_def_mon_feral_manticore_0,wh2_main_hef_mon_star_dragon`
+   - 2026-12-08 起这一判定由驱动自己做（`judge_cycle`，报告 2026-12-08-patch-906 §O2）：窗口从位点表文件读（现为 55/50/45/40/55），计数取 `flyer_takeoff.txt` 本局最后一行 NOW / END。下面是 11-18 当时的写法。
    - 判定：`flyer_takeoff.txt` 的 BATTLE 行有 `windows by size small/medium/large/very large/unknown 45/40/35/30/45 ticks`；
      `pin_probe.txt` 最后一条 S 行 `unsized=0 unmatched=0`，且 `held` 与 `free` 都大于 0。`unmatched` 大于 0 说明发问兵模的飞行控制器
      不是表里那个实体的，规则形同放行，要先查再发。

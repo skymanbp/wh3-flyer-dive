@@ -88,7 +88,15 @@ engine allowed it then (``can_breath_at_order``), whether it fired (the
 ability went on cooldown 1.5-4 s later; target hp lost in 4 s also
 reported), and after the move-away order the seconds to take-off, to leaving
 melee and to BROKE_CONTACT_M farther from the target. PASS only says the
-record is complete.
+record is complete. [PATCH-906 2026-12-08] An order waits for melee contact
+(the Lua's contact_gate), at most order_wait_ms; a lane that never gets
+there has the order withheld (NOCONTACT) and fails.
+
+CYCLE [PATCH-906 2026-12-08] (``--scenario engage --cmd scenario=cycle,...``):
+judged by judge_cycle -- the record complete, and the take-off rule's own
+record (flyer_takeoff.txt, this run's part) on with the shipped windows and
+unknown size 0, unmatched 0, hold > 0, free > 0. The per-order lane fields
+and the D23 / D39 / D44 / D46 / D67 counters are reported, not judged.
 
 ENTITY READ [ENGINE-ENTITY-READ-W1 2026-11-11]: ``--entity-read`` also
 builds and enables the TEST-ONLY per-soldier reader ld_entity_read.pack
@@ -760,10 +768,21 @@ def judge_engage(status_lines, hp_text, lanes_expected, entity_text=None):
     abil = _status_events(status_lines, "abilities")
     breath_at = _status_events(status_lines, "breath", "key=")
     away = _status_events(status_lines, "away")
+    # [PATCH-906 2026-12-08, report §O1] an order the driver withheld: the lane never reached melee contact
+    nocontact = {}
+    for ln in status_lines:
+        p = ln.split()
+        if len(p) >= 4 and p[1] == "NOCONTACT" and p[2].isdigit():
+            kv = dict(x.split("=", 1) for x in p[4:] if "=" in x)
+            nocontact.setdefault(int(p[2]), []).append((p[3], kv))
     for i in range(1, lanes_expected + 1):
         lane = {"lane": i, "flyer": lanes.get(i, (None, None, None))[1]}
         samples = rows.get(i, [])
         why = []
+        for what, kv in nocontact.get(i, []):
+            waited = int(kv.get("waited", "0")) / 1000.0
+            why.append(f"no melee contact for the {what} order within {waited:.1f} s "
+                       f"(in melee {kv.get('in_melee', '?')} of the last samples; order not given)")
         if not samples:
             why.append("no engage samples")
         key = abil.get(i, (0, {}))[1].get("breath")
@@ -845,6 +864,170 @@ def print_engage(result):
                  f'{ln.get("dist_at_away_m")}/{ln.get("dist_after_5s_m")}/'
                  f'{ln.get("dist_after_10s_m")}')
         print("  " + " | ".join(str(c) for c in cells))
+    for r in result["reasons"]:
+        print("  reason:", r)
+
+
+# ----------------------------------------------------------- cycle judge
+# [PATCH-906 2026-12-08, report §O2] A cycle run (--scenario engage --cmd scenario=cycle,...) has its own judge: the
+# engage judge looked for engage samples and one away order a cycle run never writes (run control906_cycle).
+TAKEOFF_LOG = GAME_ROOT / "flyer_takeoff.txt"
+TAKEOFF_SITE = Path(__file__).resolve().parents[2] / "script" / "campaign" / "flyer_dive" / "data" / "takeoff_site.lua"
+CYCLE_LEAVE_S = 6.0      # an away order's "left melee" / "flying" are looked for this long (cycle_back_ms default)
+
+
+def effective_scenario(scenario, cmd):
+    """The scenario the driver Lua runs: a ``scenario=<name>`` in the extra control lines wins (written last)."""
+    for kv in (cmd or "").split(","):
+        k, _, v = kv.strip().partition("=")
+        if k.strip() == "scenario" and v.strip():
+            scenario = v.strip()
+    return scenario
+
+
+def shipped_windows(site=None):
+    """The take-off windows of the shipped site table (``windows = { a, b, c, d, e }``), read from the file; a
+    missing file or not exactly one table is an error (a judge never falls back to a copied number)."""
+    import re
+    text = Path(site or TAKEOFF_SITE).read_text("utf-8")
+    found = re.findall(r"windows\s*=\s*\{\s*([\d\s,]+?)\s*\}", text)
+    if len(found) != 1:
+        raise SystemExit(f"[air_dive_autotest] REFUSING: {len(found)} windows tables in {site or TAKEOFF_SITE}")
+    return tuple(int(x) for x in found[0].replace(" ", "").split(",") if x)
+
+
+def parse_cycle(text):
+    """{lane: [(t_s, flying, in_melee, routing, shattered)]} from the cycle scenario's F lines, plus FFAIL lines."""
+    out, fails = {}, []
+    for raw in (text or "").splitlines():
+        p = raw.split()
+        if len(p) == 11 and p[0] == "F":
+            out.setdefault(int(p[2]), []).append(
+                (int(p[1]) / 1000.0, p[7] == "true", p[8] == "true", p[9] == "true", p[10] == "true"))
+        elif p and p[0] == "FFAIL":
+            fails.append(raw)
+    for rows in out.values():
+        rows.sort()
+    return out, fails
+
+
+def takeoff_counts(text):
+    """(battle line, last NOW / END line as {name: int}) of the take-off record's last battle, or (None, None)."""
+    import re
+    lines = (text or "").splitlines()
+    starts = [k for k, ln in enumerate(lines) if " BATTLE " in f" {ln} "]
+    if not starts:
+        return None, None
+    block = lines[starts[-1]:]
+    tail = [ln for ln in block[1:] if " NOW " in f" {ln} " or " END " in f" {ln} "]
+    if not tail:
+        return block[0], None
+    last = tail[-1]
+    pats = {"hits": r"melee hits on flyers (\d+)", "hold": r"answers hold (\d+)", "free": r"/ free (\d+)",
+            "unknown_size": r"unknown size (\d+)", "unmatched": r"unmatched (\d+)",
+            "d23_skipped": r"\(D23\) skipped (\d+)", "d23_calls": r"\(D23\) skipped \d+ of (\d+)",
+            "d23_would": r"would (\d+)", "d23_queued": r"queued (\d+)", "d23_unheld": r"no held model (\d+)",
+            "d39_held": r"\(D39\) held (\d+)", "d44": r"\(D44\) (\d+)", "d46": r"\(D46\) (\d+)",
+            "d67": r"\(D67\) (\d+)"}
+    counts = {}
+    for name, pat in pats.items():
+        m = re.search(pat, last)
+        counts[name] = int(m.group(1)) if m else None
+    return block[0], counts
+
+
+def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=None):
+    """[PATCH-906 §O2] PASS only if (1) the driver record is complete -- harness_loaded, phase Deployed, DONE, no
+    FAIL / ERROR line, every cycle order ok=true, at least one away order and F samples for every lane; (2) the
+    take-off record of this run has a BATTLE line that is on with the shipped windows; (3) its last NOW / END line
+    has melee hits > 0, unknown size 0, unmatched 0, hold > 0 and free > 0 (STATUS "D3 take-off"). Per away order
+    the lane fields (in melee at the order, seconds to leave melee / to the unit's flying flag, rout) and the
+    D23 / D39 / D44 / D46 / D67 counters are reported, not judged."""
+    reasons, lanes_out = [], []
+    windows = tuple(windows) if windows is not None else shipped_windows()
+    for word in ("harness_loaded", "phase Deployed", "DONE"):
+        if not has(status_lines, word):
+            reasons.append(f"driver never wrote '{word}'")
+    orders = {}
+    for ln in status_lines:
+        body = ln.split(" ", 1)[-1]
+        if body.startswith("FAIL") or body.startswith("ERROR"):
+            reasons.append("driver: " + body)
+        p = ln.split()
+        if len(p) >= 6 and p[1] == "cycle" and p[2] in ("attack", "away") and p[3].isdigit():
+            orders.setdefault(int(p[3]), []).append((int(p[0]) / 1000.0, p[2], p[4], p[5] == "ok=true"))
+    rows, fails = parse_cycle(hp_text)
+    for ln in fails[:3]:
+        reasons.append("driver cycle sample failed: " + ln)
+    lanes = lane_uids(status_lines)
+    for i in range(1, lanes_expected + 1):
+        lane = {"lane": i, "flyer": lanes.get(i, (None, None, None))[1]}
+        why, samples, mine = [], rows.get(i, []), orders.get(i, [])
+        bad = [f"{kind} {n}" for _t, kind, n, ok in mine if not ok]
+        if bad:
+            why.append("orders not accepted: " + ", ".join(bad))
+        aways = [(t, n) for t, kind, n, ok in mine if kind == "away"]
+        if not aways:
+            why.append("no away order")
+        if not samples:
+            why.append("no cycle samples")
+        per = []
+        for t, n in aways:
+            at = [r for r in samples if t <= r[0] <= t + CYCLE_LEAVE_S]
+            if not at:
+                per.append({"order": n, "t": t, "samples": 0})
+                continue
+
+            def first(pred):
+                return next((round(r[0] - t, 1) for r in at if pred(r)), None)
+            per.append({"order": n, "t": t, "in_melee_at_order": at[0][2], "flying_at_order": at[0][1],
+                        "left_melee_s": first(lambda r: not r[2]), "flying_s": first(lambda r: r[1]),
+                        "routing": any(r[3] for r in at), "shattered": any(r[4] for r in at)})
+        lane["away_orders"] = per
+        lane["away_from_melee"] = sum(1 for a in per if a.get("in_melee_at_order"))
+        lane["left_melee_within_window"] = sum(1 for a in per if a.get("in_melee_at_order")
+                                               and a.get("left_melee_s") is not None)
+        lane["routed"] = any(r[3] or r[4] for r in samples)
+        lane["status"] = "OK" if not why else "FAIL"
+        if why:
+            lane["why"] = "; ".join(why)
+            reasons.append(f"lane {i} ({lane['flyer']}): {lane['why']}")
+        lanes_out.append(lane)
+    battle, counts = takeoff_counts(takeoff_text)
+    want = "windows by size small/medium/large/very large/unknown " + "/".join(str(w) for w in windows) + " ticks"
+    if battle is None:
+        reasons.append("take-off record: no BATTLE line in this run's part (flyer_takeoff.txt)")
+    else:
+        if " on (" not in battle:
+            reasons.append("take-off record: the rule is not on: " + battle.strip())
+        if want not in battle:
+            reasons.append(f"take-off record: windows differ from the shipped site table ({want}): " + battle.strip())
+        if counts is None:
+            reasons.append("take-off record: no NOW / END line after the BATTLE line")
+        else:
+            missing = [k for k in ("hits", "hold", "free", "unknown_size", "unmatched") if counts.get(k) is None]
+            if missing:
+                reasons.append("take-off record: last counts line lacks " + ", ".join(missing))
+            else:
+                if counts["hits"] <= 0:
+                    reasons.append("take-off record: no melee hit on a flyer was recorded")
+                if counts["unknown_size"] or counts["unmatched"]:
+                    reasons.append(f"take-off record: unknown size {counts['unknown_size']}, "
+                                   f"unmatched {counts['unmatched']} (both must be 0)")
+                if counts["hold"] <= 0 or counts["free"] <= 0:
+                    reasons.append(f"take-off record: hold {counts['hold']} / free {counts['free']} "
+                                   "(both must be > 0)")
+    return {"verdict": "PASS" if not reasons else "FAIL", "reasons": reasons, "scenario": "cycle",
+            "takeoff_battle": battle, "takeoff_counts": counts, "lanes": lanes_out}
+
+
+def print_cycle(result):
+    print("  take-off:", result.get("takeoff_battle"))
+    print("  counts:", json.dumps(result.get("takeoff_counts")))
+    for ln in result["lanes"]:
+        print(f"  lane {ln['lane']} {ln['flyer']} {ln['status']}{': ' + ln['why'] if ln.get('why') else ''} "
+              f"away orders {len(ln.get('away_orders', []))}, from melee {ln.get('away_from_melee')}, "
+              f"left melee within {CYCLE_LEAVE_S:g} s {ln.get('left_melee_within_window')}, routed {ln.get('routed')}")
     for r in result["reasons"]:
         print("  reason:", r)
 
@@ -1014,6 +1197,7 @@ def run(args):
     # below and would delete it (first W14 run: hp record lost that way)
     probe_offset = PROBE_LOG.stat().st_size if PROBE_LOG.is_file() else 0
     entity_offset = ENTITY_LOG.stat().st_size if ENTITY_LOG.is_file() else 0
+    takeoff_offset = TAKEOFF_LOG.stat().st_size if TAKEOFF_LOG.is_file() else 0   # [PATCH-906 §O2] cycle judge
     reasons, timeline = [], []
     t0 = time.time()
 
@@ -1208,7 +1392,15 @@ def run(args):
             entity_text, encoding="utf-8", newline="\n")
     (out_dir / "timeline.txt").write_text("\n".join(timeline) + "\n",
                                           encoding="utf-8", newline="\n")
-    if args.scenario == "engage":
+    scenario = effective_scenario(args.scenario, args.cmd)
+    if scenario == "cycle":
+        takeoff_text = ""
+        if TAKEOFF_LOG.is_file():
+            with open(TAKEOFF_LOG, "rb") as f:
+                f.seek(takeoff_offset)
+                takeoff_text = f.read().decode("utf-8", errors="replace")
+        result = judge_cycle(status_lines, hp_text, len(flyers), takeoff_text)
+    elif args.scenario == "engage":
         result = judge_engage(status_lines, hp_text, len(flyers), entity_text=entity_text)
     elif args.scenario in PUSH_SCENARIOS:
         result = judge_push(status_lines, hp_text, len(flyers), args.scenario)
@@ -1227,7 +1419,7 @@ def run(args):
         result["reasons"].append("standard setup but the driver never wrote 'SETUP standard' (old driver Lua?)")
         result["verdict"] = "FAIL"
     result.update({"standard": not deviations, "nonstandard": deviations,
-                   "scenario": args.scenario, "test_pack": args.test_pack, "dist_m": args.dist,
+                   "scenario": scenario, "test_pack": args.test_pack, "dist_m": args.dist,
                    "spacing_m": args.spacing, "offset_m": args.offset,
                    "lane_offsets_m": list(lane_offsets), "lane_frame": LANE_FRAME,
                    "out_dir": str(out_dir),
@@ -1327,7 +1519,11 @@ def main(argv=None):
         status = (d / "status.txt").read_text("utf-8").splitlines()
         ent_p = d / "entity_read_slice.txt"
         ent_t = ent_p.read_text("utf-8") if ent_p.is_file() else None
-        if args.scenario == "engage":
+        if effective_scenario(args.scenario, args.cmd) == "cycle":
+            # [PATCH-906 §O2] this run's part of the take-off record, as flyer_run.py saved it
+            tk = d / "flyer_takeoff.txt"
+            result = judge_cycle(status, hp, len(lane_flyers(args)), tk.read_text("utf-8") if tk.is_file() else "")
+        elif args.scenario == "engage":
             result = judge_engage(status, hp, len(lane_flyers(args)), entity_text=ent_t)
             result["scenario"] = "engage"
         else:
@@ -1343,7 +1539,9 @@ def main(argv=None):
         Path(args.out_dir).mkdir(parents=True, exist_ok=True)
         (Path(args.out_dir) / "verdict.json").write_text(
             json.dumps(result, indent=1) + "\n", encoding="utf-8", newline="\n")
-    if result.get("scenario") == "engage":
+    if result.get("scenario") == "cycle":
+        print_cycle(result)
+    elif result.get("scenario") == "engage":
         print_engage(result)
     elif args.scenario in PUSH_SCENARIOS:
         print(json.dumps(result.get("lanes"), indent=1))

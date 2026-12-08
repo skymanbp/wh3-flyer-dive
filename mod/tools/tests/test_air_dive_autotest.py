@@ -323,5 +323,174 @@ class MctPageKeys(unittest.TestCase):
         self.assertIn("rows.mct_option", self.block)
 
 
+DRIVER_LUA = TOOLS / "pipelines" / "air_dive_autotest.lua"
+
+
+class EngageContact(unittest.TestCase):
+    """[PATCH-906 2026-12-08, report §O1] an engage order waits for measured melee contact, bounded; a lane that
+    never gets there has the order withheld (NOCONTACT) and the judge fails it. The gate is the driver's own
+    source, cut between its markers and run under LuaJIT."""
+
+    def gate(self, hist, now, at=25000, wait=20000, need=3, window=5):
+        import shutil
+        import subprocess
+        import tempfile
+        luajit = shutil.which("luajit")
+        if not luajit:
+            self.fail("luajit is a required input for this check")
+        text = DRIVER_LUA.read_text("utf-8")
+        a, b = text.index("-- [contact-gate begin]"), text.index("-- [contact-gate end]")
+        h = "{" + ",".join("true" if x else "false" for x in hist) + "}"
+        script = text[a:b] + (f"\nlocal g, k = contact_gate({h}, {now}, {at}, {wait}, {need}, {window})\n"
+                              "io.write(g .. ' ' .. k)\n")
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "gate.lua"
+            p.write_text(script, encoding="utf-8")
+            res = subprocess.run([luajit, str(p)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        g, k = res.stdout.split()
+        return g, int(k)
+
+    def test_contact_gate(self):
+        self.assertEqual(self.gate([True, True, True], 25000), ("order", 3))
+        # 9.0.6 flicker: in, out, in, out, in = 3 of 5 with the current one in -> contact
+        self.assertEqual(self.gate([True, False, True, False, True], 26000), ("order", 3))
+        # the current sample out: not yet, whatever the window says
+        self.assertEqual(self.gate([True, True, True, True, False], 26000), ("wait", 4))
+        # one sample in is not contact
+        self.assertEqual(self.gate([False, False, False, False, True], 26000), ("wait", 1))
+        self.assertEqual(self.gate([], 25000), ("wait", 0))
+        # bounded: at the deadline without contact the order is not given
+        self.assertEqual(self.gate([False, False, True, False, False], 45000), ("timeout", 1))
+        self.assertEqual(self.gate([False] * 5, 44900), ("wait", 0))
+        # contact at the deadline still orders (contact wins)
+        self.assertEqual(self.gate([True] * 5, 45000), ("order", 5))
+
+    def test_driver_uses_the_gate_and_withholds_loudly(self):
+        text = DRIVER_LUA.read_text("utf-8")
+        at = text.index("local function run_engage")
+        body = text[at:text.index("-- [FLYER-FIX-1117] PUSH scenarios", at)]
+        self.assertIn("contact_gate(h, now, at, cfg.order_wait_ms, cfg.contact_need, cfg.contact_window)", body)
+        self.assertIn('if what == "away" and pending["breath" .. i] then return end', body)
+        self.assertIn('status(fmt("NOCONTACT %d %s waited=%d in_melee=%d/%d"', body)
+        # a withheld order is not a FAIL line (that would end the battle for every lane)
+        self.assertNotIn('status(fmt("FAIL no contact', body)
+        self.assertIn("reengaged[what .. i] = true", body)
+        self.assertIn("cfg.order_wait_ms = 20000", text)
+        self.assertIn("cfg.contact_need, cfg.contact_window = 3, 5", text)
+
+    def test_judge_fails_a_withheld_order(self):
+        st = ["real1 harness_loaded", "10 phase Deployed",
+              "1300 lane 1 flyer=wh2_main_hef_mon_star_dragon uid=1002 at=0,0 target=x uid=1007 at=0,0",
+              "1300 abilities 1 owned= breath=nil",
+              "45000 NOCONTACT 1 away waited=20000 in_melee=1/5", "85000 DONE"]
+        hp = "\n".join(f"E {t} 1 true false false 5.00 -" for t in range(1000, 85000, 100)) + "\n"
+        res = adt.judge_engage(st, hp, 1)
+        self.assertEqual(res["verdict"], "FAIL")
+        self.assertTrue(any("no melee contact for the away order within 20.0 s" in r for r in res["reasons"]),
+                        res["reasons"])
+
+
+def _cycle_status(lanes=2, ok=True, aways=True, done=True, extra=()):
+    st = ["real1 harness_loaded dist=40", "100 NONSTANDARD setup: extra control lines scenario=cycle", "1300 phase Deployed"]
+    for i in range(1, lanes + 1):
+        st.append(f"1300 lane {i} flyer=wh2_main_def_inf_harpies uid={1001 + i} at=0,0 target=x uid={1100 + i} at=0,0")
+    for n, (t, kind) in enumerate(((4300, "attack"), (12300, "away"), (18300, "attack")), 1):
+        if kind == "away" and not aways:
+            continue
+        for i in range(1, lanes + 1):
+            st.append(f"{t} cycle {kind} {i} #{1 if n < 3 else 2} ok={'true' if ok else 'false'} ")
+    st += list(extra)
+    if done:
+        st.append("94300 DONE")
+    return st
+
+
+def _cycle_hp(lanes=2):
+    out = []
+    for t in range(1400, 94300, 100):
+        for i in range(1, lanes + 1):
+            melee = "true" if 6000 <= t < 14000 else "false"
+            flying = "true" if t >= 14500 else "false"
+            out.append(f"F {t} {i} 1.00000 60 1.00000 120 {flying} {melee} false false")
+    return "\n".join(out) + "\n"
+
+
+TAKEOFF_OK = ("2026-12-08 13:57:00 BATTLE mp=false campaign=false on (single player), windows by size "
+              "small/medium/large/very large/unknown 55/50/45/40/55 ticks\n"
+              "2026-12-08 13:58:30 NOW melee hits on flyers 246 (0 not recorded), answers hold 22958 / free 22403, "
+              "unknown size 0, unmatched 0, regroup (D23) skipped 0 of 730 (would 0, queued 357, no held model 0), "
+              "unit rule (D39) held 16211, unit hits 246 (0 not recorded), 30 ticks, order re-issued on a new main "
+              "controller (D44) 0, charge tasks kept past the previous move's end (D46) 22, orders kept when a "
+              "melee interrupt ended (D67) 1\n")
+WIN = (55, 50, 45, 40, 55)
+
+
+class CycleJudge(unittest.TestCase):
+    """[PATCH-906 2026-12-08, report §O2] a cycle run is judged by judge_cycle: the record complete and the
+    take-off rule's own record sane; counters reported, not judged. Any missing piece fails."""
+
+    def judge(self, st=None, hp=None, takeoff=TAKEOFF_OK, lanes=2):
+        return adt.judge_cycle(st if st is not None else _cycle_status(lanes), hp if hp is not None
+                               else _cycle_hp(lanes), lanes, takeoff, windows=WIN)
+
+    def test_complete_record_passes_and_reports(self):
+        res = self.judge()
+        self.assertEqual(res["verdict"], "PASS", res["reasons"])
+        self.assertEqual(res["scenario"], "cycle")
+        c = res["takeoff_counts"]
+        self.assertEqual((c["d23_skipped"], c["d23_calls"], c["d23_queued"], c["d46"], c["d67"], c["d44"]),
+                         (0, 730, 357, 22, 1, 0))
+        a = res["lanes"][0]["away_orders"][0]
+        self.assertEqual((a["in_melee_at_order"], a["left_melee_s"], a["flying_s"]), (True, 1.7, 2.2))
+
+    def test_each_missing_piece_fails(self):
+        cases = {
+            "no DONE": dict(st=_cycle_status(done=False)),
+            "order refused": dict(st=_cycle_status(ok=False)),
+            "no away": dict(st=_cycle_status(aways=False)),
+            "driver FAIL": dict(st=_cycle_status(extra=("50000 FAIL lane 2 boom",))),
+            "no samples": dict(hp=""),
+            "no take-off record": dict(takeoff=""),
+            "rule off": dict(takeoff=TAKEOFF_OK.replace(" on (single player)", " off (not installed)")),
+            "other windows": dict(takeoff=TAKEOFF_OK.replace("55/50/45/40/55", "45/40/35/30/45")),
+            "no counts": dict(takeoff=TAKEOFF_OK.splitlines()[0] + "\n"),
+            "unmatched": dict(takeoff=TAKEOFF_OK.replace("unmatched 0", "unmatched 3")),
+            "unknown size": dict(takeoff=TAKEOFF_OK.replace("unknown size 0", "unknown size 1")),
+            "never held": dict(takeoff=TAKEOFF_OK.replace("answers hold 22958", "answers hold 0")),
+            "never free": dict(takeoff=TAKEOFF_OK.replace("/ free 22403", "/ free 0")),
+            "no hits": dict(takeoff=TAKEOFF_OK.replace("melee hits on flyers 246", "melee hits on flyers 0")),
+        }
+        for name, kw in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.judge(**kw)["verdict"], "FAIL", name)
+
+    def test_last_battle_of_the_record_counts(self):
+        older = TAKEOFF_OK.replace("unmatched 0", "unmatched 9")
+        self.assertEqual(self.judge(takeoff=older + TAKEOFF_OK)["verdict"], "PASS")
+        self.assertEqual(self.judge(takeoff=TAKEOFF_OK + older)["verdict"], "FAIL")
+        # the BATTLE line too is the last one: an earlier battle that was on does not cover a later one that is off
+        off = TAKEOFF_OK.replace(" on (single player)", " off (not installed)")
+        self.assertEqual(self.judge(takeoff=TAKEOFF_OK + off)["verdict"], "FAIL")
+
+    def test_scenario_and_windows_come_from_their_sources(self):
+        self.assertEqual(adt.effective_scenario("engage", "scenario=cycle,fight_ms=90000"), "cycle")
+        self.assertEqual(adt.effective_scenario("engage", "retreat_3=30000"), "engage")
+        self.assertEqual(adt.effective_scenario("charge", ""), "charge")
+        self.assertEqual(adt.shipped_windows(), WIN)    # the shipped site table (D37 + D39), read from the file
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "site.lua"
+            p.write_text("windows = { 1, 2, 3, 4, 5 },\nwindows = { 1, 2, 3, 4, 5 },\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                adt.shipped_windows(p)
+
+    def test_live_run_and_judge_only_pick_the_cycle_judge(self):
+        src = (TOOLS / "pipelines" / "air_dive_autotest.py").read_text("utf-8")
+        self.assertIn('scenario = effective_scenario(args.scenario, args.cmd)\n    if scenario == "cycle":', src)
+        self.assertIn('if effective_scenario(args.scenario, args.cmd) == "cycle":', src)
+        self.assertIn("takeoff_offset = TAKEOFF_LOG.stat().st_size", src)
+
+
 if __name__ == "__main__":
     unittest.main()

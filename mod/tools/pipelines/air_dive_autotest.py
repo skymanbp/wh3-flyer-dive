@@ -991,6 +991,11 @@ def phase2_lanes(cmd):
             if k.startswith("phase2_") and k[len("phase2_"):].isdigit() and v == "1"}
 
 
+def phase_start_s(cmd):
+    """[PATCH-906 §S2] When a charge battle's later phase begins, s of battle time (engage_ms), or None without one."""
+    return float(cmd_values(cmd)["engage_ms"]) / 1000.0 if phase2_lanes(cmd) else None
+
+
 def check_phase2(args, n_lanes):
     """Refuse (before the game is touched) a phase-2 setup the driver cannot honour: only in a charge battle, on lanes
     that exist, with engage_ms and fight_ms given, and starting no earlier than the charge part's own end (every
@@ -1027,13 +1032,23 @@ def check_army(n_lanes, ally=None):
     return flyer_side
 
 
-def judge_battle(status_lines, probe_text, hp_text, n_lanes, takeoff_text, phase2, mod_rules, entity_text=None):
+def judge_battle(status_lines, probe_text, hp_text, n_lanes, takeoff_text, phase2, mod_rules, entity_text=None,
+                 phase_start_s=None):
     """[PATCH-906 §S] A charge battle, with its cycle phase when it has one: the charge judge over every lane, the
     cycle judge over the phase-2 lanes (result["phase2"]). Lanes stay separate: a failing lane in either part makes
-    the battle's verdict FAIL but keeps every other lane's numbers and status."""
+    the battle's verdict FAIL but keeps every other lane's numbers and status.
+    [§S2] ``phase_start_s`` (engage_ms / 1000): the take-off counters are battle-wide totals from the battle's start,
+    so the phase's share is reported as the difference from their value when the phase began (still every lane's,
+    the single-model lanes that keep fighting included)."""
     res = judge(status_lines, probe_text, hp_text, n_lanes, entity_text=entity_text)
     if phase2:
         cyc = judge_cycle(status_lines, hp_text, n_lanes, takeoff_text, only=phase2, mod_rules=mod_rules)
+        if mod_rules and phase_start_s is not None and cyc.get("takeoff_counts"):
+            before = takeoff_counts_before(takeoff_text, phase_start_s)
+            cyc["takeoff_counts_at_phase_start"] = before
+            cyc["takeoff_counts_in_phase"] = (
+                {k: (v - before[k] if v is not None and before.get(k) is not None else None)
+                 for k, v in cyc["takeoff_counts"].items()} if before else None)
         res["phase2"] = cyc
         if cyc["verdict"] != "PASS":
             res["verdict"] = "FAIL"
@@ -1078,7 +1093,12 @@ def takeoff_counts(text):
     tail = [ln for ln in block[1:] if " NOW " in f" {ln} " or " END " in f" {ln} "]
     if not tail:
         return block[0], None
-    last = tail[-1]
+    return block[0], parse_counts(tail[-1])
+
+
+def parse_counts(last):
+    """{name: int or None} of one take-off NOW / END line."""
+    import re
     pats = {"hits": r"melee hits on flyers (\d+)", "hold": r"answers hold (\d+)", "free": r"/ free (\d+)",
             "unknown_size": r"unknown size (\d+)", "unmatched": r"unmatched (\d+)",
             "d23_skipped": r"\(D23\) skipped (\d+)", "d23_calls": r"\(D23\) skipped \d+ of (\d+)",
@@ -1089,7 +1109,25 @@ def takeoff_counts(text):
     for name, pat in pats.items():
         m = re.search(pat, last)
         counts[name] = int(m.group(1)) if m else None
-    return block[0], counts
+    return counts
+
+
+def takeoff_counts_before(text, seconds):
+    """[PATCH-906 §S2] The take-off counters as they stood when a battle's later phase began: the last NOW line stamped
+    at least 1 s before BATTLE + ``seconds`` (NOW lines come every 10 s of battle time, only when a counter changed,
+    so a missing line means nothing changed). None without a BATTLE line; all zero when no NOW line came before."""
+    from datetime import datetime
+    lines = (text or "").splitlines()
+    starts = [k for k, ln in enumerate(lines) if " BATTLE " in f" {ln} "]
+    if not starts:
+        return None
+    block = lines[starts[-1]:]
+    stamp = lambda ln: datetime.strptime(ln[:19], "%Y-%m-%d %H:%M:%S")   # noqa: E731 -- because it is one expression used twice
+    t0 = stamp(block[0])
+    before = [ln for ln in block[1:] if " NOW " in f" {ln} " and (stamp(ln) - t0).total_seconds() <= seconds - 1]
+    if not before:
+        return {k: 0 for k in parse_counts("")}
+    return parse_counts(before[-1])
 
 
 def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=None, only=None, mod_rules=True):
@@ -1158,6 +1196,14 @@ def judge_cycle(status_lines, hp_text, lanes_expected, takeoff_text, windows=Non
         # [PATCH-906 §R] D67's question: away orders after which the unit did not get CYCLE_MOVED_M away (not routing)
         lane["away_not_moved"] = (sum(1 for a in per if a.get("moved_m") is not None and a["moved_m"] < CYCLE_MOVED_M
                                       and not a.get("routing")) if fl_rows else None)
+        # [PATCH-906 §S2, the owner's question] only an away order given while the unit fights on the ground (in melee,
+        # not flying) is D23's / D39's case: struck models held, the rest ordered off. An order given to a unit already
+        # in the air or out of melee tests only D67 (does it move); the two are reported apart.
+        held = [a for a in per if a.get("in_melee_at_order") and a.get("flying_at_order") is False]
+        lane["away_held_case"] = len(held)
+        lane["away_held_case_not_moved"] = (sum(1 for a in held if a.get("moved_m") is not None
+                                                and a["moved_m"] < CYCLE_MOVED_M and not a.get("routing"))
+                                            if fl_rows else None)
         lane["status"] = "OK" if not why else "FAIL"
         if why:
             lane["why"] = "; ".join(why)
@@ -1586,7 +1632,7 @@ def run(args):
                 f.seek(takeoff_offset)
                 takeoff_text = f.read().decode("utf-8", errors="replace")
         result = judge_battle(status_lines, probe_text, hp_text, len(flyers), takeoff_text, phase2,
-                              not args.vanilla, entity_text=entity_text)
+                              not args.vanilla, entity_text=entity_text, phase_start_s=phase_start_s(args.cmd))
     result["reasons"] = reasons + result["reasons"]
     if reasons:
         result["verdict"] = "FAIL"
@@ -1713,7 +1759,7 @@ def main(argv=None):
             tk = d / "flyer_takeoff.txt"
             result = judge_battle(status, (d / "probe_slice.txt").read_text("utf-8"), hp, len(lane_flyers(args)),
                                   tk.read_text("utf-8") if tk.is_file() else "", phase2_lanes(args.cmd),
-                                  not args.vanilla, entity_text=ent_t)
+                                  not args.vanilla, entity_text=ent_t, phase_start_s=phase_start_s(args.cmd))
     else:
         check_army(len(lane_flyers(args)), args.ally)   # [PATCH-906 §S] refused before the game is touched
         check_phase2(args, len(lane_flyers(args)))

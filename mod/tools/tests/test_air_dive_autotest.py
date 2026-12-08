@@ -646,6 +646,33 @@ class OneLaunch(unittest.TestCase):
         self.assertEqual(len(configs), len(set(configs)), labels)
         self.assertEqual(len(configs), 3, labels)          # full, vanilla, both: three launches
 
+    def test_held_case_orders_are_reported_apart(self):
+        """[§S2, the owner's question] only an away order given while the unit fights on the ground is D23's case."""
+        st2, hp2 = self._phase2_lines(2)
+        st = _status(LANES)[:-1] + st2 + ["90 DONE"]
+        res = adt.judge_battle(st, _probe(LANES), _hp(LANES) + "\n".join(hp2) + "\n", N, TAKEOFF_OK, {2}, True)
+        self.assertEqual(res["phase2"]["lanes"][0]["away_held_case"], 1)
+        flying = [ln.replace(" 1 0.90000 110 false ", " 1 0.90000 110 true ") for ln in hp2]   # airborne at the order
+        res = adt.judge_battle(st, _probe(LANES), _hp(LANES) + "\n".join(flying) + "\n", N, TAKEOFF_OK, {2}, True)
+        self.assertEqual(res["phase2"]["lanes"][0]["away_held_case"], 0)
+
+    def test_takeoff_counters_are_split_at_the_phase_start(self):
+        """[§S2] the take-off counters are battle-wide totals; the phase's share is the difference from the last NOW
+        line before the phase began (a missing NOW line means nothing changed)."""
+        head, last = TAKEOFF_OK.splitlines()
+        mid = last.replace("2026-12-08 13:58:30", "2026-12-08 13:57:40").replace("flyers 246", "flyers 10")
+        text = "\n".join([head, mid, last]) + "\n"
+        st2, hp2 = self._phase2_lines(2)
+        st = _status(LANES)[:-1] + st2 + ["90 DONE"]
+        hp = _hp(LANES) + "\n".join(hp2) + "\n"
+        cyc = adt.judge_battle(st, _probe(LANES), hp, N, text, {2}, True, phase_start_s=45.0)["phase2"]
+        self.assertEqual(cyc["takeoff_counts_at_phase_start"]["hits"], 10)
+        self.assertEqual(cyc["takeoff_counts_in_phase"]["hits"], 236)
+        cyc = adt.judge_battle(st, _probe(LANES), hp, N, text, {2}, True, phase_start_s=30.0)["phase2"]
+        self.assertEqual(cyc["takeoff_counts_in_phase"]["hits"], 246)         # no NOW line before 30 s: all zero
+        self.assertEqual(adt.phase_start_s("phase2_2=1,engage_ms=45000,fight_ms=90000"), 45.0)
+        self.assertIsNone(adt.phase_start_s("engage_ms=45000"))
+
 
 if __name__ == "__main__":
     unittest.main()

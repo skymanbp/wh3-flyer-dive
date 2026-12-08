@@ -1,0 +1,10 @@
+# patch-906 second slot (research sections L and K). From wt/mod:
+#   python -P tools/pipelines/flyer_run.py list ../../jobs_906b.txt --out-root D:/Projects/.worktrees/wh3-flyer-dive/patch-906/runs
+# T1b: take-off port on the data-fix pack (NOW lines; engage orders wait for melee): take-off verdict + breath
+takeoff906b_engage --deploy ../../packs/takeoff_rec/flyer_dive_takeoff.pack=flyer_dive_takeoff.pack -- --test-pack flyer_dive_takeoff.pack --memreader --scenario engage
+# C1: the control pack loads; take-off and breath in melee
+control906_engage --deploy ../../packs/control_rec/flyer_control_improvements.pack=flyer_control_improvements.pack -- --test-pack flyer_control_improvements.pack --memreader --scenario engage
+# C2: the control pack, repeated away / attack cycles (D3 take-off per model, D23 / D44 / D46 / D67 counters in NOW lines)
+control906_cycle --deploy ../../packs/control_rec/flyer_control_improvements.pack=flyer_control_improvements.pack -- --test-pack flyer_control_improvements.pack --memreader --scenario engage --cmd scenario=cycle,fight_ms=90000,cycle_away_ms=8000 --target wh_main_emp_inf_swordsmen --flyers wh2_main_def_inf_harpies,wh_main_brt_cav_pegasus_knights,wh2_dlc10_def_mon_feral_manticore_0,wh2_main_hef_mon_star_dragon
+# C3: the control pack on a standard charge (vanilla charge-through + deceleration 30 + turning), as V2 swordsmen
+control906_mid_sword --deploy ../../packs/control_rec/flyer_control_improvements.pack=flyer_control_improvements.pack --deploy ../../packs/pos3_probe.pack=flyer_pos3_probe.pack -- --test-pack flyer_control_improvements.pack --pack-after flyer_pos3_probe.pack --memreader --target wh_main_emp_inf_swordsmen --flyers wh2_dlc10_def_mon_feral_manticore_0,wh2_dlc15_hef_inf_mistwalkers_griffon_knights_0,wh_main_brt_cav_pegasus_knights,wh2_main_def_inf_harpies

@@ -177,6 +177,11 @@ TURN_ANIM_CELLS = {
 # lib/dive.lua).
 JUMP_ATTACK_CHANCE = 0
 
+# [PATCH-906 2026-12-08, D75 split proposal, docs/research/2026-12-08-patch-906.md section L] the entity columns the
+# control mod keeps: landing without braking (deceleration), turning (the two turn cells and the locomotion
+# repoint). Everything else tuned_cells changes serves the charge-through vanilla 9.0.6 now does itself.
+CONTROL_ENTITY_COLUMNS = ("deceleration", "allow_turn_to_move_anim", "allow_static_turn_anim", "locomotion_constants")
+
 # [AIR-DIVE-W10 2026-11-11] Charge speed per flyer, by role and lore (user
 # ruling 2026-11-11: "不要全部一样，根据定位和背景逐个调整" -- no single
 # formula). One row per flying battle entity (fly_speed > 0, not fauna): the

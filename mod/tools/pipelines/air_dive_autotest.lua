@@ -75,6 +75,10 @@ local cfg = { dist = 250, spacing = 250, settle_ms = 3000,
 -- list of ability keys the Python side derived as breaths)
 cfg.scenario, cfg.breath = "charge", {}
 cfg.engage_ms, cfg.breath_ms, cfg.away_ms, cfg.away_m = 3000, 15000, 25000, 150
+-- [PATCH-906 2026-12-08] the breath and move-away orders go out per lane at the first 100 ms sample at or after
+-- their time when that lane is in melee (a landed dragon's in-melee flag flickers on 9.0.6), at most this long
+-- later; then the order goes out anyway and the judge reports "not in melee"
+cfg.order_wait_ms = 10000
 -- [AIR-DIVE-TAKEOFF-W1 2026-11-12] melee_off_<i>=<ms>: from that battle time
 -- lane i's target has the engine attribute melee_disabled (it stays in contact
 -- but does not attack; 0 = from the start). CYCLE scenario (scenario=cycle):
@@ -344,8 +348,48 @@ local function run_engage(lanes, ux, uz)
         status(fmt("abilities %d owned=%s breath=%s", i,
             table.concat(names, ","), tostring(pick)))
     end
+    -- [PATCH-906 2026-12-08] per lane: the breath / away order waits for melee (cfg.order_wait_ms)
+    local function order_breath(i, lane)
+        local u = lane.flyer.unit
+        local ok, err = pcall(function()
+            status(fmt("breath %d key=%s melee=%s flying=%s can=%s", i, keys[i],
+                tostring(u:is_in_melee()), tostring(u:is_currently_flying()),
+                tostring(u:can_perform_special_ability(keys[i]))))
+            lane.flyer.uc:perform_special_ability(keys[i], lane.target.unit)
+        end)
+        status(fmt("breath %d ordered ok=%s %s", i, tostring(ok), ok and "" or tostring(err)))
+    end
+    local function order_away(i, lane)
+        local ok, err = pcall(function()
+            local p = lane.flyer.unit:position()
+            local x, z = p:get_x() - ux * cfg.away_m, p:get_z() - uz * cfg.away_m
+            status(fmt("away %d ordered melee=%s flying=%s to=%.1f,%.1f", i,
+                tostring(lane.flyer.unit:is_in_melee()),
+                tostring(lane.flyer.unit:is_currently_flying()), x, z))
+            lane.flyer.uc:goto_location(v(x, z), true)
+        end)
+        if not ok then status(fmt("FAIL away %d order: %s", i, tostring(err))) end
+    end
+    local pending = {}
+    local function due(now, i, lane, what, at, fn)
+        if not pending[what .. i] or now < at then return end
+        local in_melee = false
+        pcall(function() in_melee = lane.flyer.unit:is_in_melee() end)
+        if in_melee or now >= at + cfg.order_wait_ms then
+            pending[what .. i] = nil
+            fn(i, lane)
+        end
+    end
+    for i, _ in ipairs(lanes) do
+        if keys[i] then pending["breath" .. i] = true end
+        pending["away" .. i] = true
+    end
     bm:repeat_callback(function()
         local now = bm:time_elapsed_ms()
+        for i, lane in ipairs(lanes) do
+            due(now, i, lane, "breath", cfg.breath_ms, order_breath)
+            due(now, i, lane, "away", cfg.away_ms, order_away)
+        end
         for i, lane in ipairs(lanes) do
             local ok, line = pcall(function()
                 local u, t = lane.flyer.unit, lane.target.unit
@@ -370,38 +414,11 @@ local function run_engage(lanes, ux, uz)
         end
     end, cfg.engage_ms)
     bm:callback(function()
-        for i, lane in ipairs(lanes) do
-            if keys[i] then
-                local u = lane.flyer.unit
-                local ok, err = pcall(function()
-                    status(fmt("breath %d key=%s melee=%s flying=%s can=%s", i, keys[i],
-                        tostring(u:is_in_melee()), tostring(u:is_currently_flying()),
-                        tostring(u:can_perform_special_ability(keys[i]))))
-                    lane.flyer.uc:perform_special_ability(keys[i], lane.target.unit)
-                end)
-                status(fmt("breath %d ordered ok=%s %s", i, tostring(ok), ok and "" or tostring(err)))
-            end
-        end
-    end, cfg.breath_ms)
-    bm:callback(function()
-        for i, lane in ipairs(lanes) do
-            local ok, err = pcall(function()
-                local p = lane.flyer.unit:position()
-                local x, z = p:get_x() - ux * cfg.away_m, p:get_z() - uz * cfg.away_m
-                status(fmt("away %d ordered melee=%s flying=%s to=%.1f,%.1f", i,
-                    tostring(lane.flyer.unit:is_in_melee()),
-                    tostring(lane.flyer.unit:is_currently_flying()), x, z))
-                lane.flyer.uc:goto_location(v(x, z), true)
-            end)
-            if not ok then status(fmt("FAIL away %d order: %s", i, tostring(err))) end
-        end
-    end, cfg.away_ms)
-    bm:callback(function()
         bm:remove_callback("flyer_dive_autotest_engage")
         bm:remove_callback("flyer_dive_autotest_hp")
         hp_line(nil)
         status("DONE")
-    end, cfg.away_ms + cfg.tail_ms)
+    end, cfg.away_ms + cfg.order_wait_ms + cfg.tail_ms)   -- [PATCH-906] the tail after the latest possible away order
 end
 
 -- [FLYER-FIX-1117] PUSH scenarios (see the cfg header)

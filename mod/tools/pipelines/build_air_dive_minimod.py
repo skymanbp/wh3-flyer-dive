@@ -165,7 +165,7 @@ def _installed_entities(db_pack):
         db_pack, ENTITY_TABLE, "air_dive_minimod", remedy="before overriding it")
 
 
-def db_entries(db_pack, keep=()):
+def db_entries(db_pack, keep=(), only=None):
     """``keep``: entity columns left as the base has them ([D56] the SFO submod keeps SFO's mass and
     flying_charge_speed); the main pack passes none. Dropped after the rule, not passed as ``declared``: the rule
     cuts a declared mass too (a character spec's), and keep must mean untouched."""
@@ -173,6 +173,8 @@ def db_entries(db_pack, keep=()):
     ent = _entity_writer(header)
     for row, raw in zip(rows, replay):
         cells = {k: v for k, v in air_dive_rules.tuned_cells(row, declared=keep).items() if k not in keep}
+        if only is not None:   # [PATCH-906 2026-12-08] the control pack: only these columns change
+            cells = {k: v for k, v in cells.items() if k in only}
         if not cells:
             continue
         ent.add_row(*_with_cells(row, raw, cells))
@@ -387,12 +389,37 @@ def pack_entries(probe=False, db_pack=None):
     return entries, info
 
 
+# [PATCH-906 2026-12-08, D75 split proposal] The control pack: everything but the charge-through that vanilla 9.0.6
+# does itself (docs/research/2026-12-08-patch-906.md section L). Working name; the published name is the owner's.
+CONTROL_PACK_NAME = "flyer_control_improvements.pack"
+
+
+def control_pack_entries(db_pack=None):
+    """``(entries, info)`` of the control pack: take-off scripts + site table, the breath switch with the installed
+    game's usage-flag table, entity rows changing only air_dive_rules.CONTROL_ENTITY_COLUMNS and the two locomotion
+    rows. No dive scripts, no animation tables, no land_units / mounts / culture / registry rows."""
+    db_pack = GAME_DIR / "db.pack" if db_pack is None else Path(db_pack)
+    dbs, n_ent, n_loco = db_entries(db_pack, only=air_dive_rules.CONTROL_ENTITY_COLUMNS)
+    usage, removed, breath = usage_entries(db_pack.parent)
+    switch = breath_switch_entries(removed)
+    takeoff = takeoff_entries()
+    entries = dbs + usage + switch + takeoff
+    paths = [p for p, _d in entries]
+    twice = sorted({p for p in paths if paths.count(p) > 1})
+    if twice:
+        raise SystemExit(f"[air_dive_minimod] REFUSING: {twice} shipped twice")
+    return entries, {"n_ent": n_ent, "n_loco": n_loco, "usage_rows_removed": len(removed),
+                     "breath_abilities": len(breath), "n_takeoff": len(takeoff)}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--probe", action="store_true",
                       help="also ship the battle movement recorder")
+    mode.add_argument("--control", action="store_true",
+                      help=f"[PATCH-906] the D75 control pack ({CONTROL_PACK_NAME}) instead of the full pack")
     mode.add_argument("--probe-only", action="store_true",
                       help="ship ONLY the recorder (vanilla control run)")
     ap.add_argument("--takeoff", action="store_true",
@@ -409,6 +436,15 @@ def main(argv=None):
                                PACK_TYPE_MOD)
         print(f"wrote {args.out} ({size} bytes): movement recorder only"
               + (" + take-off rule scripts" if extra else ""))
+        return
+    if args.control:
+        if Path(args.out).name != CONTROL_PACK_NAME:
+            raise SystemExit(f"[air_dive_minimod] REFUSING: {args.out} must be named {CONTROL_PACK_NAME}")
+        entries, info = control_pack_entries()
+        size = write_pack_file(args.out, entries, PACK_TYPE_MOD)
+        print(f"wrote {args.out} ({size} bytes): control pack, {info['n_ent']} flyer entity rows (control columns "
+              f"only), {info['n_loco']} locomotion rows, {info['usage_rows_removed']} melee/grounded rows off "
+              f"{info['breath_abilities']} breath abilities, take-off scripts {info['n_takeoff']}")
         return
     if Path(args.out).name != MAIN_PACK_NAME:
         raise SystemExit(f"[air_dive_minimod] REFUSING: {args.out} must be named {MAIN_PACK_NAME} "

@@ -85,22 +85,50 @@ record(("BATTLE mp=%s campaign=%s %s%s"):format(tostring(mp), tostring(from_camp
     windows and (", windows by size small/medium/large/very large/unknown " .. table.concat(windows, "/")
         .. " ticks") or ""))
 
+-- [PATCH-906 2026-12-08] the counts one line carries (NOW and END), one home / NOW 与 END 同一份计数
+local function counts(c)
+    local rg = c.regroup
+    return ("melee hits on flyers %d (%d not recorded), answers hold %d / free %d, unknown size %d, unmatched %d"):format(
+        c.stamps, c.dropped, c.held, c.free, c.unsized, c.unmatched)
+        .. (rg and (", regroup (D23) skipped %d of %d (would %d, queued %d, no held model %d)"):format(
+            rg.skipped, rg.calls, rg.would, rg.queued, rg.unheld) or "")
+        .. (c.unit and (", unit rule (D39) held %d, unit hits %d (%d not recorded), %d ticks"):format(
+            c.unit.held, c.unit.stamps, c.unit.dropped, c.unit.ticks) or "")
+        .. (c.repick and (", order re-issued on a new main controller (D44) %d"):format(c.repick) or "")
+        .. (c.chargewait and (", charge tasks kept past the previous move's end (D46) %d"):format(c.chargewait)
+            or "")
+        .. (c.keep and (", orders kept when a melee interrupt ended (D67) %d"):format(c.keep) or "")
+end
+
+-- [PATCH-906 2026-12-08] Every 10 s, a NOW line when the counters changed (as battle/mod/flyer_dive.lua): the END
+-- line needs the battle's Complete phase, which a player who quits mid-battle (or a test harness that ends the
+-- game) never reaches. / 每 10 秒计数有变才记一行。
+local NOW_NAME, NOW_MS = "flyer_takeoff_now", 10000
+if buffer then
+    local last = nil
+    pcall(function()
+        bm:repeat_callback(function()
+            local ok, c = pcall(takeoff.counters, buffer)
+            if not ok then
+                pcall(function() bm:remove_callback(NOW_NAME) end)
+                return
+            end
+            local line = counts(c)
+            if line ~= last then
+                last = line
+                record("NOW " .. line)
+            end
+        end, NOW_MS, NOW_NAME)
+    end)
+end
+
 bm:register_phase_change_callback("Complete", function()
     if not buffer then return end
+    pcall(function() bm:remove_callback(NOW_NAME) end)
     pcall(function()
         local c = takeoff.counters(buffer)
         -- the table's entities die with the battle: back to off / 表随战斗失效
         takeoff.pass_through(buffer)
-        local rg = c.regroup
-        record(("END melee hits on flyers %d (%d not recorded), answers hold %d / free %d, unknown size %d, unmatched %d"):format(
-            c.stamps, c.dropped, c.held, c.free, c.unsized, c.unmatched)
-            .. (rg and (", regroup (D23) skipped %d of %d (would %d, queued %d, no held model %d)"):format(
-                rg.skipped, rg.calls, rg.would, rg.queued, rg.unheld) or "")
-            .. (c.unit and (", unit rule (D39) held %d, unit hits %d (%d not recorded), %d ticks"):format(
-                c.unit.held, c.unit.stamps, c.unit.dropped, c.unit.ticks) or "")
-            .. (c.repick and (", order re-issued on a new main controller (D44) %d"):format(c.repick) or "")
-            .. (c.chargewait and (", charge tasks kept past the previous move's end (D46) %d"):format(c.chargewait)
-                or "")
-            .. (c.keep and (", orders kept when a melee interrupt ended (D67) %d"):format(c.keep) or ""))
+        record("END " .. counts(c))
     end)
 end)

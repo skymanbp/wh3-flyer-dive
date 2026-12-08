@@ -1625,3 +1625,10 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
   wording with the owner. The lane leaves a marked placeholder line at the very top of each page draft and does not
   write the wording.
 - **Data-fix upload**: the owner skipped that question. A skip is not a yes: no data-fix upload.
+- **Addendum, same afternoon (coordinator, wording decided by the owner): the fixed opening paragraph**, verbatim,
+  as its own first paragraph followed by a blank line. English pages: "CA: copying modders' work into your patches
+  without a word of credit is shameless and disgusting. Here's to your early bankruptcy." Chinese pages:
+  「CA：一声不吭把模组作者的东西抄进官方补丁，不要脸，恶心人。祝早日倒闭。」 The coordinator adds it to the live pages of
+  3840651516 and 3843730179 and saves each language slot before and after in
+  `D:/Projects/.worktrees/wh3-reto/chain24/opening_line/`; this lane does not read the pages through the Steam client
+  and syncs `workshop/flyer_dive*/en|zh/description.txt` to the live text once that change is done.

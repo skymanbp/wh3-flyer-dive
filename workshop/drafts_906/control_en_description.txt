@@ -1,4 +1,4 @@
-[FIXED OPENING PARAGRAPH: placeholder line; the wording is the coordinator's and the owner's]
+CA: copying modders' work into your patches without a word of credit is shameless and disgusting. Here's to your early bankruptcy.
 
 [h1]Flying Unit Control Improvements[/h1]
 Flying units take off when they should, land together and keep following your orders.

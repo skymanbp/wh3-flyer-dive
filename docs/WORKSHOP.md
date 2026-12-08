@@ -35,7 +35,11 @@ steamcmd 一次成功，此后都用它。
 1. **建包**：在要发布的那个提交上建，两个包出自同一次建包。记下每个包的字节数与 sha256。
    建包自带两项检查（代码洞位点表、游戏主程序的特征码），不过就不发。
 2. **备份**：把线上现行的包和上一次的 vdf 存一份（按日期建目录）。
-3. **暂存**：把要发的包放进一个只装这一个条目内容的目录（content 目录）。
+3. **暂存**：content 目录只装这一个条目的内容：**包＋与包同名的 png**，两样都要。主模组是 `flyer_dive_takeoff.pack` ＋
+   `flyer_dive_takeoff.png`（129,032 字节，sha256 `01004bec021ab4b6bd4adbddb7a10cbf4d9231223bbd9a7989a6d9b826316424`），
+   SFO 子模组是 `!flyer_dive_takeoff_sfo.pack` ＋ `!flyer_dive_takeoff_sfo.png`。上传会把线上内容整个换成这个目录：
+   2026-12-08 18:28 只放了包，线上的 png 就没了，18:36 补传包＋图才恢复（UPLOAD906-1208）。HAR 仓库的 `workshop_ugc.py`
+   （main `6d9b209` 起，D30）收「包＋同名 png」的目录。
 4. **写 vdf**：`appid` 1142710、`publishedfileid`、`contentfolder`（暂存目录的绝对路径）、`changenote`（更新说明）。
    只想换文件时，`title`、`description`、`visibility`、`previewfile` 照抄线上现值或不写，免得把页面改掉。
 5. **上传**：`steamcmd +login <账号> +workshop_build_item <vdf 的绝对路径> +quit`。

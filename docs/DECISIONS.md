@@ -1664,6 +1664,13 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
   - The re-run uses the fixed bench and runs after `campaign906_ctl`. It is not started if the battle step fails again
     in `campaign906_ctl`. Report §S12.
   - The owner's own yes, 2026-12-08 ~20:30, relayed by the coordinator (choice question): 「补跑」.
+- Second exception on record, 2026-12-08 ~20:43 (coordinator's decision, under the owner's 「补跑」 for a launch whose
+  evidence was lost to the bench): `campaign906_ctl_r2`, a second launch of the control pack configuration.
+  - `campaign906_ctl`'s battle half passed.
+  - Its campaign half is incomplete: the game rewrote `lua_mod_log.txt` when the battle loaded, and the driver copied
+    the log only at the end, so the campaign's "allowed" and decision lines were lost.
+  - Publication requires both launches to PASS on their own records, so a FAIL is not waved through.
+  - Order: `campaign906_ctl_r2` first, then `campaign906_all_r2`. Report §S12.
 
 ### D79 · The control mod's first publication material (2026-12-08)
 

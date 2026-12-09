@@ -79,6 +79,21 @@ class Judge(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertEqual(cc.judge(st, log, flyer)[1], "FAIL")
 
+    def test_the_campaign_log_copy_is_required(self):
+        """[campaign906_ctl] the game rewrites lua_mod_log.txt when the battle loads; the driver copies it at
+        watch_done and judges campaign part + final part. With the copy the run passes; with only the battle's
+        rewritten log (the copy missing) the allowed and decision checks fail."""
+        battle_only = "Loading mod file [script\\battle\\mod\\flyer_takeoff.lua]"
+        self.assertEqual(cc.judge(STATUS, LOG + "\n" + battle_only, FLYER)[1], "PASS")
+        checks, result = cc.judge(STATUS, "" + "\n" + battle_only, FLYER)
+        self.assertEqual(result, "FAIL")
+        self.assertFalse(checks["log: [flyer_takeoff] allowed for this campaign's battles"][0])
+        self.assertFalse(checks["memreader Plus decisions (single player) present"][0])
+        self.assertEqual(cc.CAMPAIGN_LOG, "lua_mod_log_campaign.txt")
+        src = (TOOLS / "pipelines" / "campaign_check.py").read_text(encoding="utf-8")
+        self.assertIn('text(CAMPAIGN_LOG) + "\\n" + text("lua_mod_log.txt")', src)   # the judge reads both parts
+        self.assertIn('endswith(" watch_done")', src)                                 # the copy is taken at watch_done
+
     def test_the_control_pack_is_judged_without_the_dive(self):
         """The control pack has no dive but has the bobbing fix: it passes only with dive=False, and only with
         take-off's and land's allowed and BATTLE lines."""

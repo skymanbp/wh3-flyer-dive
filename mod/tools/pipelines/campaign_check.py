@@ -53,6 +53,7 @@ BENCH_FILES = (("pipelines/campaign_frontend.lua", "script/_lib/mod/flyer_bench_
                ("pipelines/campaign_check_battle.lua", "script/battle/mod/flyer_bench_battle.lua"))
 FLYER_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_land.txt", "flyer_breath.txt")
 LOGS = ("lua_mod_log.txt",) + FLYER_LOGS
+CAMPAIGN_LOG = "lua_mod_log_campaign.txt"   # lua_mod_log.txt as it stood at watch_done (before the battle rewrote it)
 BATTLE_ON = "BATTLE mp=false campaign=true on"
 FINAL = ("battle_done", "bench_fail", "step_timeout", "step_unknown", "frontend_error")
 
@@ -196,11 +197,17 @@ def main(argv=None):
         own = GP.OwnGame()
         print(f"[campaign_check] launch {time.strftime('%H:%M:%S')}", flush=True)
         subprocess.Popen(["cmd", "/c", f'start /d "{GAME_ROOT}" Warhammer3.exe used_mods.txt;'], cwd=str(GAME_ROOT))
-        deadline, seen = time.time() + a.timeout, False
+        deadline, seen, snapped = time.time() + a.timeout, False, False
         while time.time() < deadline:
             time.sleep(2)
             st = (GAME_ROOT / STATUS_FILE).read_text("utf-8", errors="replace").splitlines() \
                 if (GAME_ROOT / STATUS_FILE).exists() else []
+            # [campaign906_ctl] the game rewrites lua_mod_log.txt when the battle loads, so the campaign's lines are
+            # copied once the campaign watch is over and before the scene's battle can load
+            if not snapped and any(ln.rstrip().endswith(" watch_done") for ln in st):
+                snapped = True
+                if (GAME_ROOT / "lua_mod_log.txt").exists():
+                    shutil.copyfile(GAME_ROOT / "lua_mod_log.txt", out / CAMPAIGN_LOG)
             final = [ln for ln in st if any(f in ln for f in FINAL)]
             if final:
                 verdict["why"], verdict["complete"] = final[-1], final[-1].rstrip().endswith("battle_done")
@@ -227,7 +234,10 @@ def main(argv=None):
             p = GAME_ROOT / n
             if p.exists():
                 b = p.read_bytes()
-                (out / n).write_bytes(b[off:] if len(b) >= off else b)   # a log the game rewrote is kept whole
+                # lua_mod_log.txt is rewritten by the game at each load (never appended across launches): kept whole;
+                # the flyer records are appended: this run's part
+                whole = n == "lua_mod_log.txt" or len(b) < off
+                (out / n).write_bytes(b if whole else b[off:])
         for p in (data / pack.name, data / BENCH_PACK, GAME_ROOT / CMD_FILE, GAME_ROOT / STATUS_FILE):
             if p.exists():
                 p.unlink()
@@ -242,7 +252,8 @@ def main(argv=None):
             LOCK.unlink()
     st = (out / STATUS_FILE).read_text("utf-8", errors="replace").splitlines() if (out / STATUS_FILE).exists() else []
     text = lambda n: (out / n).read_text("utf-8", errors="replace") if (out / n).exists() else ""  # noqa: E731 -- because a missing record reads as empty and the judge fails it
-    checks, result = judge(st, text("lua_mod_log.txt"), {n: text(n) for n in FLYER_LOGS}, dive=not a.no_dive)
+    checks, result = judge(st, text(CAMPAIGN_LOG) + "\n" + text("lua_mod_log.txt"), {n: text(n) for n in FLYER_LOGS},
+                           dive=not a.no_dive)
     result = result if verdict["complete"] else "FAIL"
     rec = {"verdict": result, "run": verdict, "checks": {k: {"ok": ok, "evidence": ev} for k, (ok, ev) in checks.items()},
            "used_mods_restored": (used.read_bytes() if used.exists() else None) == saved,

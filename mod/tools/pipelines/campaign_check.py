@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""[PATCH-906 2026-12-08, report S12] The campaign check, part 1: does the flyer mod turn on in a NEW CAMPAIGN on this
-game build? One launch, the given flyer pack + memreader Plus + a test pack (flyer_bench.pack) that holds only the
-frontend driver (pipelines/campaign_frontend.lua, copied from the owner's HAR repository) and the campaign-side watcher
-(pipelines/campaign_check_bench.lua). The frontend clicks into a new Immortal Empires campaign as Karl Franz
-(data/campaign_frontend_steps.txt); the watcher records the first tick, every memreader Plus dialog on the UI root
-(its "off for everyone" notice is such a dialog) for 90 s, then "bench_done". Nothing is clicked in the campaign.
+"""[PATCH-906 2026-12-08, report S12] The campaign check: does the flyer mod turn on in a NEW CAMPAIGN on this game
+build, and in a battle started from it? One launch, the given flyer pack + memreader Plus + a test pack
+(flyer_bench.pack) that holds only the frontend driver (pipelines/campaign_frontend.lua, copied from the owner's HAR
+repository), the campaign half (pipelines/campaign_check_bench.lua) and the battle half
+(pipelines/campaign_check_battle.lua). The frontend clicks into a new Immortal Empires campaign as Karl Franz
+(data/campaign_frontend_steps.txt); the campaign half records the first tick and every memreader Plus dialog on the UI
+root (its "off for everyone" notice is such a dialog) for 90 s ("watch_done"), then makes a small army with a flying
+unit beside a small greenskin army, attacks it and clicks the pre-battle panel's fight button; the battle half clicks
+the deployment's start button and writes "battle_done" 60 s into the battle. Nothing ends the battle: this driver
+closes the game once "battle_done" (or a failure) is written.
 
 Refuses, touching nothing, when a Warhammer3 runs, the shared heavy-job lock exists, less than --min-free-gb is
 available, memreader Plus is missing, or a file it would create already exists. Then it takes the shared lock, keeps
@@ -12,10 +16,13 @@ used_mods.txt (in memory and as used_mods.txt.flyer-bak), deploys, launches, wai
 started, copies the records out, removes what it put in and puts used_mods.txt back byte for byte.
 
 Judged (``judge``), each check reported on its own; an empty or missing record is a failure:
-  * the watcher's first_tick, its last memreader dialog observation "none", and bench_done;
+  * campaign: first_tick, every memreader dialog observation "none" (the last one too), watch_done;
   * lua_mod_log.txt (this run's part): "[flyer_takeoff] allowed for this campaign's battles" and
     "[flyer_dive] allowed for this campaign's battles"; memreader Plus's "single player: on=" decision lines naming
-    the features on; no "<owner> <feature> off:" line and no "ERROR" line from a flyer script.
+    the features on; no "<owner> <feature> off:" line and no "ERROR" line from a flyer script;
+  * battle: the pre-battle click, battle_loaded from_campaign=true, the phase Deployed, every battle memreader dialog
+    observation "none", battle_done (60 s of battle, game alive); flyer_takeoff.txt and flyer_dive.txt each hold
+    "BATTLE mp=false campaign=true on"; no flyer record holds a BATTLE ... off line, FAIL or ERROR.
 usage (from wt/mod): python -P tools/pipelines/campaign_check.py --pack <flyer_dive_takeoff.pack> --out-dir <dir> [--dry-run]"""
 import argparse
 import hashlib
@@ -42,10 +49,13 @@ BENCH_PACK = "flyer_bench.pack"
 CMD_FILE, STATUS_FILE = "flyer_bench_cmd.txt", "flyer_bench_status.txt"
 STEPS = TOOLS / "data" / "campaign_frontend_steps.txt"
 BENCH_FILES = (("pipelines/campaign_frontend.lua", "script/_lib/mod/flyer_bench_frontend.lua"),
-               ("pipelines/campaign_check_bench.lua", "script/campaign/mod/flyer_bench.lua"))
-LOGS = ("lua_mod_log.txt", "flyer_dive.txt", "flyer_takeoff.txt", "flyer_breath.txt")
+               ("pipelines/campaign_check_bench.lua", "script/campaign/mod/flyer_bench.lua"),
+               ("pipelines/campaign_check_battle.lua", "script/battle/mod/flyer_bench_battle.lua"))
+FLYER_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_land.txt", "flyer_breath.txt")
+LOGS = ("lua_mod_log.txt",) + FLYER_LOGS
 ALLOWED = ("[flyer_takeoff] allowed for this campaign's battles", "[flyer_dive] allowed for this campaign's battles")
-FINAL = ("bench_done", "bench_fail", "step_timeout", "step_unknown", "frontend_error")
+BATTLE_ON = "BATTLE mp=false campaign=true on"
+FINAL = ("battle_done", "bench_fail", "step_timeout", "step_unknown", "frontend_error")
 
 
 def steps():
@@ -59,23 +69,50 @@ def bench_entries():
     return [(inside, (TOOLS / src).read_bytes().replace(b"\r\n", b"\n")) for src, inside in BENCH_FILES]
 
 
-def judge(status_lines, mod_log):
-    """{check: (ok, evidence)} and the overall verdict, from the watcher's status lines and this run's lua_mod_log part."""
+def _last_says(status_lines, tag):
+    """(ok, evidence): the last "<tag> ..." status line exists and ends with " none"."""
+    lines = [ln for ln in status_lines if f" {tag} " in f" {ln} "]
+    return bool(lines) and lines[-1].rstrip().endswith(" none"), lines[-1:]
+
+
+def _seen(status_lines, tag):
+    return sorted({ln.split(f" {tag} ", 1)[1].rstrip() for ln in status_lines if f" {tag} " in ln})
+
+
+def judge(status_lines, mod_log, flyer_logs, dive=True):
+    """{check: (ok, evidence)} and the overall verdict, from the bench's status lines, this run's lua_mod_log part and
+    this run's part of each flyer record ({file name: text}). dive=False (the control pack, which has no dive): the
+    dive's allowed line and BATTLE line are not required, and one memreader Plus decision line is enough."""
     checks = {}
+    ends = lambda tag: [ln for ln in status_lines if ln.rstrip().endswith(" " + tag)]  # noqa: E731 -- because one use per check
     first = [ln for ln in status_lines if " first_tick " in f" {ln} "]
     checks["campaign first tick"] = (bool(first), first[:1])
-    final_dialogs = [ln for ln in status_lines if " mrp_dialogs_final " in f" {ln} "]
-    checks["no memreader Plus dialog on the UI root at the end"] = (
-        bool(final_dialogs) and final_dialogs[-1].rstrip().endswith(" none"), final_dialogs[-1:])
-    seen = sorted({ln.split(" mrp_dialogs ", 1)[1] for ln in status_lines if " mrp_dialogs " in ln})
+    checks["no memreader Plus dialog on the UI root at the end"] = _last_says(status_lines, "mrp_dialogs_final")
+    seen = _seen(status_lines, "mrp_dialogs")
     checks["no memreader Plus dialog seen while watching"] = (seen == ["none"], seen)
-    checks["watcher finished"] = (any(ln.rstrip().endswith(" bench_done") for ln in status_lines),
-                                  [ln for ln in status_lines if any(f in ln for f in FINAL)][-1:])
+    checks["campaign watch finished"] = (bool(ends("watch_done")), ends("watch_done")[:1])
+    clicks = [ln for ln in status_lines if " scene click button_attack" in ln]
+    checks["battle started from the campaign (pre-battle fight button)"] = (bool(clicks), clicks[:1])
+    loaded = [ln for ln in status_lines if " battle_loaded " in ln]
+    checks["battle loaded from the campaign"] = (any("from_campaign=true" in ln for ln in loaded), loaded[:1])
+    deployed = [ln for ln in status_lines if ln.rstrip().endswith(" battle phase Deployed")]
+    checks["battle past deployment"] = (bool(deployed), deployed[:1])
+    bseen = _seen(status_lines, "battle_mrp_dialogs")
+    checks["no memreader Plus dialog in the battle"] = (bseen == ["none"], bseen)
+    checks["no memreader Plus dialog in the battle at the end"] = _last_says(status_lines, "battle_mrp_dialogs_final")
+    checks["battle ran 60 s (battle_done)"] = (bool(ends("battle_done")),
+                                              [ln for ln in status_lines if any(f in ln for f in FINAL)][-1:])
+    for name in ("flyer_takeoff.txt", "flyer_dive.txt") if dive else ("flyer_takeoff.txt",):
+        on = [ln for ln in flyer_logs.get(name, "").splitlines() if BATTLE_ON in ln]
+        checks[f"{name}: {BATTLE_ON}"] = (bool(on), on[:1])
+    bad = [f"{n}: {ln}" for n, text in flyer_logs.items() for ln in text.splitlines()
+           if (" BATTLE " in f" {ln} " and " off" in ln) or " FAIL " in f" {ln} " or "ERROR" in ln]
+    checks["no off / FAIL / ERROR line in the flyer records"] = (not bad, bad[:4])
     log = mod_log.splitlines()
-    for line in ALLOWED:
+    for line in ALLOWED if dive else ALLOWED[:1]:
         checks[f"log: {line}"] = (any(line in ln for ln in log), [ln for ln in log if line in ln][:1])
     decisions = [ln for ln in log if " single player: on=" in ln]
-    checks["memreader Plus decisions (single player) present"] = (len(decisions) >= 2, decisions[:4])
+    checks["memreader Plus decisions (single player) present"] = (len(decisions) >= (2 if dive else 1), decisions[:4])
     offs = [ln for ln in log if " off:" in ln and ("flyer" in ln.lower() or "takeoff" in ln or "dive" in ln)]
     checks["no feature off line"] = (not offs, offs[:4])
     errors = [ln for ln in log if "ERROR" in ln and "flyer" in ln.lower()]
@@ -106,8 +143,9 @@ def main(argv=None):
     ap.add_argument("--pack", required=True, help="the flyer pack to check (copied into data/ under its own name)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--timeout", type=float, default=900.0)
+    ap.add_argument("--timeout", type=float, default=1200.0)
     ap.add_argument("--min-free-gb", type=float, default=7.0)
+    ap.add_argument("--no-dive", action="store_true", help="the control pack: judged without the dive's lines")
     a = ap.parse_args(argv)
     pack, out = Path(a.pack), Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -118,7 +156,8 @@ def main(argv=None):
     created = [data / pack.name, data / BENCH_PACK, GAME_ROOT / CMD_FILE, GAME_ROOT / STATUS_FILE,
                used.with_name(used.name + ".flyer-bak")]
     plan = {"pack": str(pack), "pack_sha256": hashlib.sha256(pack.read_bytes()).hexdigest(), "used_mods": used_lines,
-            "control": steps(), "bench_files": [inside for _s, inside in BENCH_FILES], "timeout_s": a.timeout}
+            "control": steps(), "bench_files": [inside for _s, inside in BENCH_FILES], "timeout_s": a.timeout,
+            "dive_judged": not a.no_dive}
     (out / "plan.json").write_text(json.dumps(plan, indent=1) + "\n", encoding="utf-8")
     why, avail = preflight(a.min_free_gb, created)
     (out / "preflight.txt").write_text(("REFUSED: " + "; ".join(why) if why else f"clear ({avail:.2f} GB)") + "\n",
@@ -154,12 +193,12 @@ def main(argv=None):
                 if (GAME_ROOT / STATUS_FILE).exists() else []
             final = [ln for ln in st if any(f in ln for f in FINAL)]
             if final:
-                verdict["why"], verdict["complete"] = final[-1], final[-1].rstrip().endswith("bench_done")
+                verdict["why"], verdict["complete"] = final[-1], final[-1].rstrip().endswith("battle_done")
                 break
             alive = own.alive()
             seen = seen or alive
             if seen and not alive:
-                verdict["why"] = "the game exited before the watcher finished"
+                verdict["why"] = "the game exited before battle_done"
                 break
             dialog = GP.game_error_dialog()
             if dialog:
@@ -192,8 +231,8 @@ def main(argv=None):
         if LOCK.is_file() and LOCK.read_text().strip() == token:
             LOCK.unlink()
     st = (out / STATUS_FILE).read_text("utf-8", errors="replace").splitlines() if (out / STATUS_FILE).exists() else []
-    mod_log = (out / "lua_mod_log.txt").read_text("utf-8", errors="replace") if (out / "lua_mod_log.txt").exists() else ""
-    checks, result = judge(st, mod_log)
+    text = lambda n: (out / n).read_text("utf-8", errors="replace") if (out / n).exists() else ""  # noqa: E731 -- because a missing record reads as empty and the judge fails it
+    checks, result = judge(st, text("lua_mod_log.txt"), {n: text(n) for n in FLYER_LOGS}, dive=not a.no_dive)
     result = result if verdict["complete"] else "FAIL"
     rec = {"verdict": result, "run": verdict, "checks": {k: {"ok": ok, "evidence": ev} for k, (ok, ev) in checks.items()},
            "used_mods_restored": (used.read_bytes() if used.exists() else None) == saved,

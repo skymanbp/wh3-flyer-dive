@@ -1,0 +1,29 @@
+# [PATCH-906 2026-12-08, report S12] Copied unchanged from the owner's wh3-hero-as-reinforcement repository
+# (mod/tools/data/bench_frontend_steps.txt, commit 3fa6a7e) for pipelines/campaign_check.py.
+# Frontend steps for pipelines/campaign_test.py: from the main menu into a new
+# Immortal Empires campaign as Karl Franz. Copied unchanged from the owner's
+# wh3-reto repository (mod/tools/data/autotest_frontend_steps.txt, its run
+# AUTOSTART-W1 of 2026-10-13); its notes follow. See docs/CREDITS.md.
+#
+# Main menu -> Campaign -> New campaign -> Immortal Empires -> Karl Franz ->
+# Start. Every press is SimulateLClick on the component (the engine's own UI
+# event, the way CA's autorun.lua drives its frontend), never a mouse/screen
+# click. The direct frontend.start_campaign call crashes the 9.0 client, see
+# wh3-reto's script/_lib/mod/reto_autotest_frontend.lua (here: pipelines/campaign_frontend.lua).
+# Ids come from `dump` runs of the installed client; the two Cco* ids are the
+# context-object ids of the Immortal Empires playable area and Karl Franz's
+# frontend faction leader, identical across five launches on 2026-10-13. A
+# step whose component is missing times out after 45s and fails the smoke.
+wait_ms 8000
+click_id button_campaign
+wait_ms 2000
+click_id button_start_campaign_new
+wait_screen campaign_select_new
+wait_ms 8000
+click_id button_select_campaign
+wait_ms 4000
+click CcoCampaignMapPlayableAreaRecord1589270586>button_campaign_entry
+wait_ms 6000
+click CcoFrontendFactionLeaderwh_main_emp_empire341461509>lord_button
+wait_ms 4000
+click_id button_start_campaign

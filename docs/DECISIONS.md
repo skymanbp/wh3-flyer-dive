@@ -1655,3 +1655,11 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
 - The job-list test (`test_air_dive_autotest.py`, `test_slot_list_is_one_launch_per_pack_configuration`) holds the
   current slot list (`jobs_906e.txt`) to this shape; a new list is pointed at by that test. Report
   2026-12-08-patch-906 §S.
+- Exception on record, 2026-12-08 (coordinator's decision): a second launch of the same pack configuration,
+  `campaign906_all_r2`.
+  - The first launch `campaign906_all` measured its campaign half, and that evidence stands.
+  - Its battle half produced no evidence at all, because of the bench: the pre-battle panel was never clicked, and no
+    battle loaded.
+  - The live full mod has users waiting.
+  - The re-run uses the fixed bench and runs after `campaign906_ctl`. It is not started if the battle step fails again
+    in `campaign906_ctl`. Report §S12.

@@ -53,7 +53,6 @@ BENCH_FILES = (("pipelines/campaign_frontend.lua", "script/_lib/mod/flyer_bench_
                ("pipelines/campaign_check_battle.lua", "script/battle/mod/flyer_bench_battle.lua"))
 FLYER_LOGS = ("flyer_dive.txt", "flyer_takeoff.txt", "flyer_land.txt", "flyer_breath.txt")
 LOGS = ("lua_mod_log.txt",) + FLYER_LOGS
-ALLOWED = ("[flyer_takeoff] allowed for this campaign's battles", "[flyer_dive] allowed for this campaign's battles")
 BATTLE_ON = "BATTLE mp=false campaign=true on"
 FINAL = ("battle_done", "bench_fail", "step_timeout", "step_unknown", "frontend_error")
 
@@ -102,18 +101,29 @@ def judge(status_lines, mod_log, flyer_logs, dive=True):
     checks["no memreader Plus dialog in the battle at the end"] = _last_says(status_lines, "battle_mrp_dialogs_final")
     checks["battle ran 60 s (battle_done)"] = (bool(ends("battle_done")),
                                               [ln for ln in status_lines if any(f in ln for f in FINAL)][-1:])
-    for name in ("flyer_takeoff.txt", "flyer_dive.txt") if dive else ("flyer_takeoff.txt",):
+    # the full pack: take-off and dive; the control pack (dive=False): take-off and the bobbing fix (flyer_land)
+    owners = ("flyer_takeoff", "flyer_dive") if dive else ("flyer_takeoff", "flyer_land")
+    for name in (f"{o}.txt" for o in owners):
         on = [ln for ln in flyer_logs.get(name, "").splitlines() if BATTLE_ON in ln]
         checks[f"{name}: {BATTLE_ON}"] = (bool(on), on[:1])
     bad = [f"{n}: {ln}" for n, text in flyer_logs.items() for ln in text.splitlines()
            if (" BATTLE " in f" {ln} " and " off" in ln) or " FAIL " in f" {ln} " or "ERROR" in ln]
     checks["no off / FAIL / ERROR line in the flyer records"] = (not bad, bad[:4])
     log = mod_log.splitlines()
-    for line in ALLOWED if dive else ALLOWED[:1]:
+    for line in (f"[{o}] allowed for this campaign's battles" for o in owners):
         checks[f"log: {line}"] = (any(line in ln for ln in log), [ln for ln in log if line in ln][:1])
     decisions = [ln for ln in log if " single player: on=" in ln]
     checks["memreader Plus decisions (single player) present"] = (len(decisions) >= (2 if dive else 1), decisions[:4])
-    offs = [ln for ln in log if " off:" in ln and ("flyer" in ln.lower() or "takeoff" in ln or "dive" in ln)]
+    # campaign906_all: each campaign entry first logs "[<owner>] off: waiting for this campaign's agreement" (the state
+    # before the agreement answers, flyer_takeoff.lua:45-47). Only that exact line, followed LATER by the same owner's
+    # "allowed" line, is the normal start; every other "off:" line fails.
+    def benign(i, ln):
+        for o in ("flyer_takeoff", "flyer_dive", "flyer_land"):
+            if ln.strip() == f"[{o}] off: waiting for this campaign's agreement":
+                return any(f"[{o}] allowed for this campaign's battles" in later for later in log[i + 1:])
+        return False
+    offs = [ln for i, ln in enumerate(log) if " off:" in ln and ("flyer" in ln.lower() or "takeoff" in ln
+                                                                 or "dive" in ln) and not benign(i, ln)]
     checks["no feature off line"] = (not offs, offs[:4])
     errors = [ln for ln in log if "ERROR" in ln and "flyer" in ln.lower()]
     checks["no ERROR from a flyer script"] = (not errors, errors[:4])

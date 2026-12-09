@@ -24,6 +24,8 @@ STATUS = ["18:01:02 first_tick turn=1 faction=wh_main_emp_empire", "18:01:02 adv
           "18:03:30 battle_mrp_dialogs none", "18:03:40 battle click start", "18:03:42 battle phase Deployed",
           "18:04:42 battle_mrp_dialogs_final none", "18:04:42 battle_done"]
 LOG = "\n".join([
+    "[flyer_dive] off: waiting for this campaign's agreement",       # the real starting lines (campaign906_all 5/8)
+    "[flyer_takeoff] off: waiting for this campaign's agreement",
     "[flyer_takeoff] installed 7 caves (built for 6b12164d), buffer 0000000123456780",
     "flyer_takeoff single player: on=takeoff off=",
     "[flyer_takeoff] allowed for this campaign's battles",
@@ -61,6 +63,10 @@ class Judge(unittest.TestCase):
             "take-off not allowed": (STATUS, LOG.replace("[flyer_takeoff] allowed for this campaign's battles", ""), FLYER),
             "dive not allowed": (STATUS, LOG.replace("[flyer_dive] allowed for this campaign's battles", ""), FLYER),
             "a feature off": (STATUS, LOG + "\nflyer_takeoff takeoff off: sites not ready", FLYER),
+            "waiting, never allowed": (STATUS, LOG.replace("[flyer_takeoff] allowed for this campaign's battles",
+                                                           "[flyer_dive] allowed for this campaign's battles"), FLYER),
+            "waiting after allowed": (STATUS, LOG + "\n[flyer_dive] off: waiting for this campaign's agreement", FLYER),
+            "another off wording": (STATUS, LOG + "\n[flyer_dive] off: the campaign's agreement did not allow it", FLYER),
             "a flyer ERROR": (STATUS, LOG + "\n[flyer_dive] ERROR: module failed to load", FLYER),
             "no decisions": (STATUS, "\n".join(ln for ln in LOG.splitlines() if "single player" not in ln), FLYER),
             "take-off off in battle": (STATUS, LOG, dict(FLYER, **{"flyer_takeoff.txt": FLYER["flyer_takeoff.txt"].replace(
@@ -74,13 +80,21 @@ class Judge(unittest.TestCase):
                 self.assertEqual(cc.judge(st, log, flyer)[1], "FAIL")
 
     def test_the_control_pack_is_judged_without_the_dive(self):
-        """The control pack has no dive: without its lines it passes only with dive=False; take-off is still required."""
-        log = "\n".join(ln for ln in LOG.splitlines() if "dive" not in ln)
+        """The control pack has no dive but has the bobbing fix: it passes only with dive=False, and only with
+        take-off's and land's allowed and BATTLE lines."""
+        log = "\n".join([ln for ln in LOG.splitlines() if "dive" not in ln]
+                        + ["[flyer_land] off: waiting for this campaign's agreement",
+                           "[flyer_land] allowed for this campaign's battles"])
         flyer = dict(FLYER, **{"flyer_dive.txt": ""})
         self.assertEqual(cc.judge(STATUS, log, flyer)[1], "FAIL")
         checks, result = cc.judge(STATUS, log, flyer, dive=False)
         self.assertEqual(result, "PASS", {k: v for k, v in checks.items() if not v[0]})
-        self.assertEqual(cc.judge(STATUS, log, dict(flyer, **{"flyer_takeoff.txt": ""}), dive=False)[1], "FAIL")
+        for name, (lg, fl) in {
+                "no take-off BATTLE line": (log, dict(flyer, **{"flyer_takeoff.txt": ""})),
+                "no land BATTLE line": (log, dict(flyer, **{"flyer_land.txt": ""})),
+                "land not allowed": (log.replace("[flyer_land] allowed for this campaign's battles", ""), flyer)}.items():
+            with self.subTest(case=name):
+                self.assertEqual(cc.judge(STATUS, lg, fl, dive=False)[1], "FAIL")
 
 
 class BenchPack(unittest.TestCase):

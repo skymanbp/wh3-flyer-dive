@@ -1689,3 +1689,6 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
 - Condition the coordinator gave the owner: the Steam side starts only after BOTH `campaign906_ctl` and
   `campaign906_all_r2` pass. The coordinator does that side: new item, pack + png, pages, cover, tags, key-values,
   memreader Plus as required item, public; then the flyer page change. The lane uploads nothing.
+- Done 2026-12-08 20:57–20:58 by the coordinator, under the owner's approvals, once both launches had passed (18 of 18
+  each). Control mod published as Workshop item 3853203773; the flyer page's placement A is live. `docs/HISTORY.md`
+  CONTROLPUB-1208.

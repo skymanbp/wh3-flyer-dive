@@ -3185,3 +3185,18 @@ max(0.8, s\*)（文档写的就是这个）；`test_brace_solver` 的默认值�
 - `campaign906_ctl_r2`（20:44–20:50）PASS，18 项全过；`campaign906_all_r2`（20:51–20:56）PASS，18 项全过。细节在报告 §S12。
 - 控制模组发布材料（D79）放在 `release_control/`：包 `f7aa1115…916c` 加同名 png，页面文字与封面照抄协调会话的定稿。上传由协调会话来做。
 - 没验证：战役战斗里的飞兽动作与计数、联机战役、旧存档。
+
+## CONTROLPUB-1208（2026-12-08 20:57–20:58）：控制模组发布为 3853203773；完整模组页面改成放法 A（协调会话执行）
+
+- 前提已满足：`campaign906_ctl_r2` 与 `campaign906_all_r2` 各 18 项全过。两份判定文件与证据行协调会话都读过（CAMPAIGN906-1208）。
+- 新条目 3853203773，标题 "Renyi's Flying Unit Control Improvements" / 「Renyi的飞行单位操作改进」。
+  - 20:57:08 建好（EResult 1）。内容是 `release_control/content/` 下的 `flyer_unit_control.pack`（172,830 字节，sha256 `f7aa1115…916c`）加 `flyer_unit_control.png`（119,402 字节）。
+  - 公开记录：result 1，`file_size` 292,232，`hcontent_file` 4339232998179351332，visibility 0（公开），`time_updated` 2026-12-08 20:57:14。
+  - 标签 mod、battle；键值 `PACK_NAME=flyer_unit_control.pack`、`game_version=589824`。
+  - 必需条目只有 memreader Plus 3811098873，与 3840651516 没有关联（主人令）。
+  - 更新说明 "First release." / 「首次发布。」。
+  - 中英说明读回与 `release_control/page` 逐字节相同（去掉首尾空白后英文 2,003 字节、中文 1,863 字节）；封面是 `final_cover.png`（512×512，sha256 `01fd971e…`）。
+- 完整模组 3840651516 只改页面，内容没动（`file_size` 14,219,879 不变）。
+  - 主人改写的 9.0.6 段落，加上紧挨在下面、指向 3853203773 的链接行（放法 A），两种语言都已上线。英文 3,866 字节、中文 3,509 字节，读回逐字节相同。
+  - 页面其余部分改前已证明与上一版线上文字相同；标题没变。
+- 本车道没有上传、没有改页面、没有开游戏。并进 `main` 与推送等主人点头（协调会话去问）。

@@ -3200,3 +3200,18 @@ max(0.8, s\*)（文档写的就是这个）；`test_brace_solver` 的默认值�
   - 主人改写的 9.0.6 段落，加上紧挨在下面、指向 3853203773 的链接行（放法 A），两种语言都已上线。英文 3,866 字节、中文 3,509 字节，读回逐字节相同。
   - 页面其余部分改前已证明与上一版线上文字相同；标题没变。
 - 本车道没有上传、没有改页面、没有开游戏。并进 `main` 与推送等主人点头（协调会话去问）。
+
+## SFO906-1209（2026-12-09 00:37–01:14，离线）：SFO 子模组按今天的输入重建，与线上不同
+
+- 输入：主仓库 `ecf424e` 的 `build_sfo_submod.py`；线上完整包 `ec65565e…e115`；SFO `sfo_grimhammer_3_main.pack` 2,110,172,142 字节（2026-12-08 14:19 更新）；游戏表 9.0.6。
+- 重活规矩：等 9 次连续清空（每 20 秒；没有共用锁、没有 Warhammer3.exe、可用内存 ≥ 6 GB），01:13:39 拿锁，建包 4 秒，01:13:43 放锁。没开游戏。
+- 结果：265,014 字节，sha256 `7975174e9d401dff60df8db98d184ed2b607909fdadb0ff7a3b1ac9369b71fc6`。线上 3843730179 是 264,987 字节、`b3ddf94f…61f4`，**不同**。这一份与 12-08 上午报告 §A 那次重建字节相同（那次用的是 12-04 那版 SFO），所以 SFO 12-08 的更新对这四张表的产物没有影响。
+- 差在哪（逐表、逐行、逐列核对）：
+  - `battle_entities`（158 行）与 `mounts`（4 行）：行和格子全部相同，只差片段头的 GUID，去掉 GUID 后字节相同，不影响游戏。
+  - `land_units`（330 行）：只有两格不同，都是 `man_entity`：
+    - `wh2_dlc11_vmp_cha_bloodline_lahmian_lord_2`（坐骑 `wh_main_vmp_mnt_hellsteed`）：线上 `wh_main_vmp_lahmia_blood_dismembers`，重建 `wh_main_infantry_standard_fast_hero_blood_dismembers`；
+    - `wh2_dlc11_vmp_cha_bloodline_lahmian_lord_3`（坐骑 `wh_main_vmp_mnt_dragon_zombie`）：线上 `wh_main_infantry_standard_blood_dismembers`，重建同上。
+  - `melee_weapons`：两边都不带。
+- 为什么不同：9.0.6 原版 `db.pack`、今天的 SFO（`SFO_data`）、线上完整包，三处这两行的 `man_entity` 都已经是 `…_fast_hero_blood_dismembers`；只有线上子模组还停在旧值。子模组的包名与片段名都排在最前面，同键时它赢（D57）。所以同时装 SFO 与子模组的玩家，这两个领主的骑手实体现在被改回旧值。这是真的数据回退，不只是外观不同；范围只有这两个领主，游戏里没核对过。
+- 表结构版本一致（各片段头的版本标记）：`land_units` 54、`battle_entities` 39、`mounts` 10、`melee_weapons` 25。9.0.6 `db.pack`、SFO 三个片段、线上完整包、线上子模组都一样（子模组与完整包不带 `melee_weapons`）。
+- 没重传：上传要主人点头（协调会话去问）。要传就用今天这一份；同样的输入 4 秒能重建出来。临时目录 `.worktrees/wh3-flyer-dive/sfo906/` 已清掉。

@@ -32,12 +32,21 @@ local function simplified_chinese()
     return ok and type(text) == "string" and (string.find_lua or string.find)(text, "吹息", 1, true) ~= nil
 end
 
+-- [PATCH-906 2026-12-08, report S12] This file ships in both packs. The full mod is present when its dive site table
+-- loads (the same test as lib/land.lua full_mod_present); without it (the control pack alone) the page carries the
+-- control mod's title and description and leaves the braced-line options out.
+-- / 两个包共用本文件：能载入 dive_site 即完整模组，否则用操作改进模组的标题与说明。
+local ok_site, site = pcall(require, "script/campaign/flyer_dive/data/dive_site")
+local full_mod = ok_site and type(site) == "table" and site.feature == "dive"
+
 -- client wording (local_cn.pack): 多人战役 / 多人战斗 / 主机; 阵列齐整 (bracing), 冲锋反制 (Charge Reflection),
 -- 质量 (mass), 生命值 (health), 飞行部队 (flying units)
 local TEXT = {
     en = {
         title = "Flyer Dive & Take-off",
         description = "Settings of the Flyer Dive & Take-off mod.",
+        control_title = "Flying Unit Control Improvements",
+        control_description = "Settings of the Flying Unit Control Improvements mod.",
         option = "Breath while engaged in melee",
         tooltip = "On: breath attacks can be used while the unit is engaged in melee, and dragons can breathe "
             .. "while on the ground. Off: as in the base game. In a multiplayer campaign the host's setting "
@@ -64,6 +73,8 @@ local TEXT = {
     cn = {
         title = "飞兽俯冲与近战起飞",
         description = "飞兽俯冲与近战起飞模组的设置。",
+        control_title = "飞行单位操作改进",
+        control_description = "飞行单位操作改进模组的设置。",
         option = "陷入近战时可用吹息",
         tooltip = "开：部队陷入近战时也能使用吹息技能，龙落在地面上时也能吹息。关：与原版相同。多人战役里以主机的"
             .. "设置为准；战役之外的多人战斗始终为开。从下一场战斗起生效。",
@@ -87,9 +98,9 @@ local mod = nil
 local ok, problem = pcall(function()
     text = simplified_chinese() and TEXT.cn or TEXT.en
     mod = mct:register_mod(rows.mct_mod)
-    mod:set_title(text.title)
+    mod:set_title(full_mod and text.title or text.control_title)
     mod:set_author("skymanbp")
-    mod:set_description(text.description)
+    mod:set_description(full_mod and text.description or text.control_description)
     local option = mod:add_new_option(rows.mct_option, "checkbox")
     option:set_text(text.option)
     option:set_tooltip_text(text.tooltip)
@@ -99,9 +110,16 @@ if not ok and type(ModLog) == "function" then
     pcall(ModLog, "[flyer_dive_takeoff] MCT page not registered: " .. tostring(problem))
 end
 
--- [D31] the braced-line settings, in the same mod and section
-local ok_site, site = pcall(require, "script/campaign/flyer_dive/data/dive_site")
-local b = ok_site and type(site) == "table" and site.brace or nil
+-- [D31] the braced-line settings, in the same mod and section (full mod only; S12: the control pack alone has no
+-- dive site table, which is expected there and logged as such, not as an error)
+if ok and not full_mod then
+    if type(ModLog) == "function" then
+        pcall(ModLog, "[flyer_dive_takeoff] braced-line settings come with the full mod (Flyer Dive & Take-off); "
+            .. "not in this pack")
+    end
+    return
+end
+local b = full_mod and site.brace or nil
 if not (ok and b) then
     if type(ModLog) == "function" then
         pcall(ModLog, "[flyer_dive_takeoff] braced-line settings not registered: "

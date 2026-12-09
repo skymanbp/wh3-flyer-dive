@@ -180,8 +180,11 @@ dump()
 MCT_CASE = r'''
 local CLIENT = arg[3]             -- "en" | "cn" | "none"
 if arg[4] == "nosite" then        -- [D31] a site table without the brace block: the breath option still registers
-    package.preload["script/campaign/flyer_dive/data/dive_site"] = function() return { layout = {} } end
+    package.preload["script/campaign/flyer_dive/data/dive_site"] = function() return { feature = "dive", layout = {} } end
+elseif arg[4] == "control" then   -- [S12] the control pack alone: no dive site table at all
+    package.preload["script/campaign/flyer_dive/data/dive_site"] = function() error("module not found") end
 end
+ModLog = function(text) print("log=" .. text) end
 local reg = { opts = {} }
 common = { get_localised_string = function(key)
     if key ~= "unit_ability_types_onscreen_name_wh_type_breath" then return "" end
@@ -389,6 +392,25 @@ class MctPage(unittest.TestCase):
     def test_without_mct_nothing_happens(self):
         page = self.page("none")
         self.assertEqual(page["mod"], "nil")
+
+    def test_title_follows_the_pack(self):
+        """[S12] The same file ships in both packs: with the dive site table the full mod's title and description
+        (unchanged), without it the control mod's; the control pack alone logs the braced-line options as not in
+        this pack, not as an error, and registers only the breath switch."""
+        for client, full, control in (
+                ("en", ("Flyer Dive & Take-off", "Settings of the Flyer Dive & Take-off mod."),
+                 ("Flying Unit Control Improvements", "Settings of the Flying Unit Control Improvements mod.")),
+                ("cn", ("飞兽俯冲与近战起飞", "飞兽俯冲与近战起飞模组的设置。"),
+                 ("飞行单位操作改进", "飞行单位操作改进模组的设置。"))):
+            with self.subTest(client=client):
+                page = dict(ln.split("=", 1) for ln in run(MCT_CASE, client))
+                self.assertEqual((page["title"], page["description"]), full)
+                alone = dict(ln.split("=", 1) for ln in run(MCT_CASE, client, "control"))
+                self.assertEqual((alone["title"], alone["description"]), control)
+                self.assertEqual(alone["count"], "1")
+                self.assertIn("braced-line settings come with the full mod", alone["log"])
+                self.assertNotIn("not registered", alone["log"])
+                self.assertNotIn("ERROR", alone["log"])
 
 
 class BracePage(unittest.TestCase):

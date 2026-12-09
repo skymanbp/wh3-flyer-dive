@@ -3215,3 +3215,26 @@ max(0.8, s\*)（文档写的就是这个）；`test_brace_solver` 的默认值�
 - 为什么不同：9.0.6 原版 `db.pack`、今天的 SFO（`SFO_data`）、线上完整包，三处这两行的 `man_entity` 都已经是 `…_fast_hero_blood_dismembers`；只有线上子模组还停在旧值。子模组的包名与片段名都排在最前面，同键时它赢（D57）。所以同时装 SFO 与子模组的玩家，这两个领主的骑手实体现在被改回旧值。这是真的数据回退，不只是外观不同；范围只有这两个领主，游戏里没核对过。
 - 表结构版本一致（各片段头的版本标记）：`land_units` 54、`battle_entities` 39、`mounts` 10、`melee_weapons` 25。9.0.6 `db.pack`、SFO 三个片段、线上完整包、线上子模组都一样（子模组与完整包不带 `melee_weapons`）。
 - 没重传：上传要主人点头（协调会话去问）。要传就用今天这一份；同样的输入 4 秒能重建出来。临时目录 `.worktrees/wh3-flyer-dive/sfo906/` 已清掉。
+
+## SFOUP-1209（2026-12-09 01:24–01:25）：SFO 子模组重传，只换文件（协调会话执行）
+
+- 主人约 01:20 点头上传，原话（选择题）：「上传，只换文件 (Recommended)」。更新说明也是主人定的：「就用这句 (Recommended)」。
+- 主人约 01:26 令：「不用等内存了，内存不会够的。你直接开，低优先级任务会让路」。所以暂存只等一次清空（没有共用锁、没有 Warhammer3.exe），不看内存。
+- 暂存：用主仓库自己的流程重建，大小与 sha 不对就大声拒绝。01:24:38 拿锁，01:24:44 放锁。content 目录只有两样：
+  - `!flyer_dive_takeoff_sfo.pack`，265,014 字节，sha256 `7975174e9d401dff60df8db98d184ed2b607909fdadb0ff7a3b1ac9369b71fc6`；
+  - `!flyer_dive_takeoff_sfo.png`，129,032 字节，sha256 `01004bec…6424`，与线上条目的图逐字节相同。
+- 更新说明："Rebuilt for game version 9.0.6 and the current SFO." / 「按游戏 9.0.6 与当前的 SFO 重建。」
+  - 以前的子模组上传有的带说明、有的没带：11-21 两次带，11-23 只换文件那次没带。
+  - HAR 的 `workshop_ugc.py` 用 `--content` 时必须带说明。
+- 上传：协调会话拿着锁，用 HAR 的 `workshop_ugc.py set 3843730179 --content … --note-file …`，没有别的参数。SubmitItemUpdate 回 EResult 1。
+- 本车道自己读回（`details_before.json` 对 `details_after.json`，公开接口；客户端 meta 上传前后各一次）：
+  - `file_size` 394,019 → 394,046（包 265,014 ＋ 图 129,032）；
+  - `hcontent_file` 4481148720838415611 → 5849719632228742422；
+  - `time_updated` 1795474874 → 1796797515；
+  - `hcontent_preview` 10582501753809243450 不变（封面没动）；
+  - visibility 0；标题相同；说明逐字相同（1,153 字符）；标签 `mod`、`battle`；
+  - 键值 `PACK_NAME=!flyer_dive_takeoff_sfo.pack`、`game_version=589824` 不变；前置条目 [2792731173, 3840651516, 3811098873] 不变。
+- 修了什么：两个拉美西亚领主（`wh2_dlc11_vmp_cha_bloodline_lahmian_lord_2`、`_3`）的 `man_entity` 不再被改回旧值（SFO906-1209）。
+- 本机已安装的条目目录还是旧包（Steam 还没自己重新下载）；没强制下载，也没重启 Steam。
+- 回滚副本：旧的线上包是 `.local/rollback/!flyer_dive_takeoff_sfo.live_1123.pack`（`b3ddf94f…`），新的线上包是 `.local/rollback/!flyer_dive_takeoff_sfo.live_1209.pack`（`7975174e…`）。
+- 没做：游戏里没进过（子模组只有数据表行，两格变化）。

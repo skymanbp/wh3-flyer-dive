@@ -1663,3 +1663,22 @@ Replaces the reading of D75 in `docs/research/2026-12-08-patch-906.md` §L that 
   - The live full mod has users waiting.
   - The re-run uses the fixed bench and runs after `campaign906_ctl`. It is not started if the battle step fails again
     in `campaign906_ctl`. Report §S12.
+  - The owner's own yes, 2026-12-08 ~20:30, relayed by the coordinator (choice question): 「补跑」.
+
+### D79 · The control mod's first publication material (2026-12-08)
+
+> Owner, 2026-12-08 ~20:30, relayed by the coordinator; all answers given through choice questions, recorded with his
+> words.
+
+| Item | Owner's answer |
+|---|---|
+| Control page, origin sentence | 「带 9.0.6 来由」 |
+| Control page, English text | 「照此发」 |
+| Control page, Chinese text | his own edit |
+| Cover (newly drawn Pegasus Knights; Venice gpt-image-2-edit, $0.34; his approval of the route is in the coordinator's notes) | 「就用这张」 |
+
+- The coordinator wrote the final files. The lane copies them byte for byte and does not edit them. Sizes and hashes
+  are in report §S12, "Control release folder".
+- Condition the coordinator gave the owner: the Steam side starts only after BOTH `campaign906_ctl` and
+  `campaign906_all_r2` pass. The coordinator does that side: new item, pack + png, pages, cover, tags, key-values,
+  memreader Plus as required item, public; then the flyer page change. The lane uploads nothing.
